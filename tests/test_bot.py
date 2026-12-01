@@ -269,6 +269,13 @@ class Handle(unittest.TestCase):
         moderation.handle(event("bu kapalı bir kalıp", uid=32))  # kapatılan kalıp yakalamaz
         kick.ban.assert_not_called()
 
+    def test_log_page(self, llm, kick):
+        for i in range(150):
+            db.log(i, "ali_x" if i % 2 else "veli", "mod", 0, "ban", "", [])
+        first = db.log_page()
+        self.assertEqual((len(first), len(db.log_page(first[-1]["id"]))), (100, 50))  # sayfalı, sınır yok
+        self.assertEqual(len(db.log_page(name="_")), 75)  # '_' joker değil, harfiyen aranır
+
     def test_migrate(self, llm, kick):
         old = {"blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [
             {"word": "a", "anywhere": False, "targeted": False}, {"word": "b", "anywhere": True, "targeted": True}]}}

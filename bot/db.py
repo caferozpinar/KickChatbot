@@ -114,6 +114,12 @@ def violations(n, status=None):
     return _q("SELECT * FROM violations ORDER BY id DESC LIMIT ?", n)
 
 
+def log_page(before=None, name="", n=100):
+    """Kayıtlar sayfası: en yeniden eskiye, 'before' id'sinden öncekiler; name verilirse kullanıcı adında arar."""
+    return _q("""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?""",
+              before or 2**62, "%" + name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", n)
+
+
 def history(user_id):
     """Kullanıcının tüm ihlal kayıtları (kanıt mesajlarıyla) ve mesaj geçmişi. Sayaç sıfırlansa da silinmez."""
     return {"violations": _q("SELECT * FROM violations WHERE user_id=? ORDER BY id DESC", user_id),
