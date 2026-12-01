@@ -2,7 +2,7 @@
 import base64, copy, hashlib, http.server, json, re, secrets, threading, time, tomllib
 import urllib.error, urllib.parse, urllib.request
 
-from . import CFG, DATA, SSL, channel, db, save
+from . import CFG, CURRENT, DATA, SSL, channel, current, db, save, selected
 
 AUTH = "https://id.kick.com/oauth"
 API = "https://api.kick.com/public/v1"
@@ -58,6 +58,7 @@ def _token_request(**form):
 
 def _adopt_account():
     """Girişten sonra nick'i ve kendi kanalını ayara ekler; kullanıcı bunları elle yazmak zorunda kalmaz."""
+    CURRENT.set(selected())  # giriş dönüşü ayrı bir iş parçacığında gelir; panelde düzenlenen kanalın ayarıyla kaydedilir
     cfg = copy.deepcopy(dict(CFG))
     me, own = api("GET", "/users")["data"][0], api("GET", "/channels")["data"]
     cfg["nick"] = cfg["nick"] or me["name"]
@@ -164,20 +165,21 @@ def send(text, reply_to=None):
     api("POST", "/chat", body)
 
 
-MINE = set()  # botun kendi sildiği mesajlar ve banladığı kullanıcılar: dinleyici bunları başkasının işi sanmasın
+MINE = set()  # (kanal, "msg"|"user", id): botun kendi sildiği mesajlar ve banladığı kullanıcılar; dinleyici bunları başkasının işi sanmasın
 
 
 def delete(message_id):
     if _dry(f"mesaj silinir (id {message_id})"):
         return
-    MINE.add(("msg", str(message_id)))
+    MINE.add((current(), "msg", str(message_id)))
     api("DELETE", "/chat/" + urllib.parse.quote(message_id, safe=""))
+    db.mark_deleted(str(message_id))
 
 
 def timeout(user_id, minutes, reason):
     if _dry(f"{minutes} dk timeout atılır (kullanıcı {user_id}, sebep: {reason})"):
         return
-    MINE.add(("user", user_id))
+    MINE.add((current(), "user", user_id))
     api("POST", "/moderation/bans", {
         "broadcaster_user_id": _bid(), "user_id": user_id, "duration": minutes, "reason": reason[:100]})
     db.set_status(user_id, "timeout", time.time() + minutes * 60)
@@ -186,7 +188,7 @@ def timeout(user_id, minutes, reason):
 def ban(user_id, reason):
     if _dry(f"kalıcı ban atılır (kullanıcı {user_id}, sebep: {reason})"):
         return
-    MINE.add(("user", user_id))
+    MINE.add((current(), "user", user_id))
     api("POST", "/moderation/bans", {"broadcaster_user_id": _bid(), "user_id": user_id, "reason": reason[:100]})
     db.set_status(user_id, "ban")
 
@@ -219,18 +221,19 @@ def emotes():
     return {e["name"]: e["id"] for g in emote_groups() for e in g["emotes"]}
 
 
-_emote_cache = [0.0, {}]  # son çekilme zamanı, tablo
+_emote_cache = {}  # kanal -> [son çekilme zamanı, tablo]; her kanalın kendi emoteleri var
 
 
 def _emote_table():
     """Gönderilen her mesajda emote listesi çekilmesin: 5 dakikada bir yenilenir. Çekilemezse eldeki liste kullanılır."""
-    if time.time() - _emote_cache[0] > 300:
+    cache = _emote_cache.setdefault(current(), [0.0, {}])
+    if time.time() - cache[0] > 300:
         try:
-            _emote_cache[:] = [time.time(), emotes()]
+            cache[:] = [time.time(), emotes()]
         except Exception as e:
-            _emote_cache[0] = time.time() - 240  # 1 dk sonra tekrar dene
+            cache[0] = time.time() - 240  # 1 dk sonra tekrar dene
             print("[emote] liste alınamadı:", e, flush=True)
-    return _emote_cache[1]
+    return cache[1]
 
 
 def emote_groups():
@@ -240,6 +243,22 @@ def emote_groups():
     groups = _http("GET", "https://kick.com/emotes/" + urllib.parse.quote(_slug()), token=session, agent="Mozilla/5.0")
     return [{"name": g.get("name") or g.get("slug") or "Kanal",
              "emotes": [{"id": e["id"], "name": e["name"]} for e in g["emotes"]]} for g in groups]
+
+
+_badge_cache = {}  # kanal -> (zaman, rozetler)
+
+
+def subscriber_badges():
+    """Kanalın abone rozetleri [{months, src}], aya göre artan; kanal tanımlamadıysa boş. Saatte bir yenilenir."""
+    got = _badge_cache.get(current())
+    if got and time.time() - got[0] < 3600:
+        return got[1]
+    # shortcut: kick.com'un resmi olmayan uç noktası (emote listesiyle aynı); bozulursa rozetler sayıyla gösterilir
+    data = _http("GET", "https://kick.com/api/v2/channels/" + urllib.parse.quote(_slug()), agent="Mozilla/5.0")
+    badges = sorted(({"months": b["months"], "src": b["badge_image"]["src"]} for b in data.get("subscriber_badges") or []
+                     if str((b.get("badge_image") or {}).get("src", "")).startswith("https://")), key=lambda b: b["months"])
+    _badge_cache[current()] = (time.time(), badges)
+    return badges
 
 
 def _slug():

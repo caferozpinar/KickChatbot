@@ -5,6 +5,13 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 
 ## Ne yapar
 
+- **Birden çok kanal aynı anda:** kendi kanalların ve moderatör olduğun kanallar birlikte çalışır. Her kanalın kendi
+  ayarları (yasaklı kelimeler, duyurular, komutlar, reklam botları…), kayıtları ve Başlat/Durdur düğmesi vardır; panel
+  üstteki listeden seçilen kanalı gösterir. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar.
+- **Chat penceresi:** paneldeki **Chat** düğmesi bütün kanalların chatini yan yana açar, her sütunun tepesinde kanal
+  adı. Kick'teki gibi her mesajın solunda sil, timeout ve ban; rozetler ve kullanıcı renkleri; her sütunun altında
+  emote seçicili mesaj yazma alanı. Kullanıcı adına tıklayınca o kanaldaki olayları ve mesajları açılır.
+
 - **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde) ve cezayı
   (standart, yalnızca sil, doğrudan timeout, doğrudan ban; kelimeye özel süreyle) ayrı seçebilirsin. Standart ceza
   ayarladığın ihlalde timeout, sonrakinde ban atar. `şeftali` yazman yeterli:
@@ -26,7 +33,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.
 - **Komutlar:** biri `!abone` gibi bir komut yazınca bot onu etiketleyerek ayarladığın cevabı yazar.
 - **Duyurular:** yalnızca yayın açıkken, rastgele sırayla, ayarladığın aralıklarla chate yazılır; istediğin duyuruyu kutusunu kaldırıp kapatabilirsin.
-- **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, güncel ihlal sayacı kaç.
+- **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı; Detay'a
+  basınca olayları ve bütün mesajları altında açılır. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.
@@ -59,8 +67,26 @@ Sonra uygulama menüsünden **kick-bot**'u aç.
 
 Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.
 
+### Chat penceresini her zaman üstte tutmak
+
+- **Windows (Chrome, Edge, Brave):** chat penceresindeki **📌 Daima üstte tut** düğmesine bas. Pencere, başka
+  uygulamaya geçsen de en üstte kalır.
+- **Linux KDE (Wayland):** tarayıcının üstte tutma özelliği Wayland'da çalışmaz. KDE'ye bir pencere kuralı ekle:
+  ```sh
+  kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key title "kick-bot chat"
+  kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key titlematch 2
+  kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key above true
+  kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key aboverule 2
+  kwriteconfig6 --file kwinrulesrc --group General --key count 1
+  kwriteconfig6 --file kwinrulesrc --group General --key rules kickbot-chat
+  qdbus6 org.kde.KWin /KWin reconfigure
+  ```
+  (Varsa başka kuralların, `rules` satırına virgülle eklenmeli.) Sonra normal chat penceresi hep üstte kalır.
+
 ## Bilinmesi gerekenler
 
+- Eski tek kanallı sürümden geçerken ayarlar yalnızca o sürümde seçili olan kanala taşınır ve açılışta yalnızca o
+  kanal başlar; diğer kanallar boş başlar. Eski ayar dosyasının yedeği `config.json.bak` olarak alınır.
 - Chat, Kick sitesinin kendi bağlantısından okunur; bu resmi bir yol değildir. Kick değiştirirse okuma durur ve
   düzeltme yeni sürümle gelir. Silme, timeout, ban ve duyurular resmi Kick API'sinden gider.
 - Client Secret ve giriş bilgin yalnızca kendi bilgisayarında saklanır. Kimseyle paylaşma.
@@ -80,7 +106,7 @@ sayfasına koyar.
 
 | Dosya | İş |
 |---|---|
-| `bot/listener.py` | Chat okuma (Kick sitesinin websocket'i) |
+| `bot/listener.py` | Chat okuma: bütün kanallar tek websocket bağlantısından |
 | `bot/kick.py` | Resmi API: giriş, mesaj, silme, timeout, ban |
 | `bot/rules.py` | Kurallar: yasaklı kelime, reklam botu, spam, caps, muafiyet |
 | `bot/moderation.py` | Her mesaja kuralları uygular |
@@ -88,5 +114,6 @@ sayfasına koyar.
 | `bot/llm.py` | İsteğe bağlı yerel model |
 | `bot/db.py` | Kayıtlar ve sayaçlar (SQLite) |
 | `bot/panel.py`, `bot/panel.html` | Yönetim paneli |
+| `bot/chat.html` | Çoklu kanal chat penceresi |
 
 Lisans: MIT

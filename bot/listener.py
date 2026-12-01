@@ -3,7 +3,7 @@ import json, time, urllib.request, uuid
 
 from websockets.sync.client import connect
 
-from . import SSL, STATE
+from . import CURRENT, SSL, STATE
 
 AUTH = "https://web.kick.com/api/v1/realtime/auth/connection"
 # shortcut: adres sabit yazıldı; Kick bölgeyi değiştirirse web.kick.com/api/v1/realtime/connection cevabından okunmalı
@@ -34,21 +34,37 @@ def mod_event(frame):
     return {"_event": kind, **json.loads(data["data"])} if kind else None
 
 
-def messages(get_room):
-    """Sonsuz üreteç: get_room() ile verilen odanın chat mesajlarını verir.
-    Bağlantı koparsa 5 sn sonra, oda değişirse hemen yeniden bağlanır. get_room() 0 verirse (bot durduruldu) bekler."""
+def _mark(rooms, **state):
+    """rooms'taki her kanalın durumunu günceller."""
+    for slug in rooms.values():
+        CURRENT.set(slug)
+        STATE.update(state)
+
+
+def _room_of(frame, rooms):
+    """Mesajın geldiği oda: push'taki 'chatrooms.<id>.v2' adından; ad yoksa tek oda dinleniyorsa o."""
+    name = (frame.get("push") or {}).get("channel") or ""
+    room = int(name.split(".")[1]) if name.startswith("chatrooms.") else None
+    return rooms.get(room) or (next(iter(rooms.values())) if len(rooms) == 1 else None)
+
+
+def messages(get_rooms):
+    """Sonsuz üreteç: get_rooms()'un verdiği bütün odaları ({chatroom_id: kanal}) tek bağlantıdan dinler, (kanal, mesaj) verir.
+    Bağlantı koparsa 5 sn sonra, oda listesi değişirse hemen yeniden bağlanır. Oda yoksa bekler."""
     client_id = str(uuid.uuid4())
     while True:
+        rooms = {}
         try:
-            room = get_room()
-            if not room:
+            rooms = get_rooms()
+            if not rooms:
                 time.sleep(1)
                 continue
             with connect(WS, ssl=SSL) as ws:
                 ws.send(json.dumps({"connect": {"token": _token(client_id), "name": "js"}, "id": 1}))
-                ws.send(json.dumps({"subscribe": {"channel": f"chatrooms.{room}.v2", "flag": 1}, "id": 2}))
-                renew = time.time() + REFRESH
-                while get_room() == room:
+                for i, room in enumerate(rooms, 2):
+                    ws.send(json.dumps({"subscribe": {"channel": f"chatrooms.{room}.v2", "flag": 1}, "id": i}))
+                renew, lost = time.time() + REFRESH, False
+                while get_rooms() == rooms:
                     try:
                         data = ws.recv(timeout=5)
                     except TimeoutError:
@@ -57,20 +73,28 @@ def messages(get_room):
                         frame = json.loads(line)
                         if frame == {}:  # sunucunun ping'i; cevap gelmezse bağlantıyı kapatır
                             ws.send("{}")
+                        elif "error" in frame and frame.get("id", 0) >= 2:  # tek bir odanın aboneliği reddedildi: diğerleri sürsün
+                            slug = list(rooms.values())[frame["id"] - 2]
+                            _mark({0: slug}, chat=False, error=f"{time.strftime('%H:%M')} chat odasına bağlanılamadı: {frame['error']}")
                         elif "error" in frame:
                             raise RuntimeError(frame["error"])
-                        elif frame.get("id") == 2:  # abonelik onayı
-                            STATE["chat"] = True
+                        elif "subscribe" in frame:  # abonelik onayı
+                            _mark({0: list(rooms.values())[frame["id"] - 2]}, chat=True)
+                        elif (slug := _room_of(frame, rooms)) is None:
+                            if "push" in frame and not lost:  # Kick biçimi değiştirdiyse sessizce kaybolmasın
+                                lost = True
+                                print("[chat] hangi kanala ait olduğu anlaşılamayan mesaj:", line[:300], flush=True)
+                                _mark(rooms, error=f"{time.strftime('%H:%M')} chat: mesajlar kanala ayrılamıyor (Kick biçimi değişmiş olabilir)")
+                            continue
                         elif (msg := chat_message(frame)) is not None:
-                            yield msg
+                            yield slug, msg
                         elif (ev := mod_event(frame)) is not None:
-                            yield ev
+                            yield slug, ev
                     if time.time() > renew:
-                        ws.send(json.dumps({"refresh": {"token": _token(client_id)}, "id": 3}))
+                        ws.send(json.dumps({"refresh": {"token": _token(client_id)}, "id": 1}))
                         renew = time.time() + REFRESH
-            STATE["chat"] = False
+            _mark(rooms, chat=False)
         except Exception as e:
-            STATE["chat"] = False
-            STATE["error"] = f"{time.strftime('%H:%M')} chat bağlantısı: {e}"
+            _mark(rooms, chat=False, error=f"{time.strftime('%H:%M')} chat bağlantısı: {e}")
             print("websocket koptu, yeniden bağlanılıyor:", e, flush=True)
             time.sleep(5)

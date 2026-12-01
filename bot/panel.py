@@ -2,14 +2,15 @@
 import http.server, json, os, threading, urllib.parse
 from pathlib import Path
 
-from . import CFG, STATE, VERSION, channel, db, kick, llm, moderation, rules, save
+from . import CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, llm, moderation, rules, save, select, selected, set_running, slugs
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
+CHAT = Path(__file__).with_name("chat.html")
 
 
 def state():
-    return {"config": CFG, "open": db.open_count(), "notes": list(moderation.NOTES),
+    return {"config": dict(CFG), "open": db.open_count(), "notes": list(moderation.NOTES),
             "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "session": kick.SESSION.exists(), "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
 
 
@@ -24,6 +25,8 @@ def log_page(query):
 
 
 def user_history(query):
+    if query.get("ch"):  # chat penceresi başka bir kanalın kullanıcısını sorabilir
+        _use(query["ch"][0])
     h = db.history(int(query["id"][0]))
     return {"violations": [{**dict(v), "evidence": json.loads(v["evidence"])} for v in h["violations"]],
             "messages": [dict(m) for m in h["messages"]]}
@@ -45,6 +48,66 @@ def spam_test(body):
 def bot_test(body):
     b = CFG["bots"]
     return {"found": rules.bot_hit(str(body["text"]), *rules.bot_patterns(b), b["similarity_percent"])}
+
+
+def _use(slug):
+    """Chat penceresi isteği: verilen kanalın bağlamında çalışır. Listede olmayan kanal reddedilir."""
+    slug = str(slug).lower()
+    if slug not in slugs():
+        raise ValueError("Kanal listede yok")
+    CURRENT.set(slug)
+
+
+def channels_state():
+    """Chat penceresinin sütun başlıkları."""
+    out = []
+    for c in list(ROOT["channels"]):
+        CURRENT.set(c["slug"].lower())
+        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"]})
+    return out
+
+
+def feed(query):
+    _use(query["ch"][0])
+    return db.feed(int(query.get("after", ["0"])[0]))
+
+
+def chat_action(body):
+    """Chat penceresinden hızlı aksiyon. Hedef, o kanalın kayıtlı bir mesajı ya da o kanalda yazmış bir kullanıcı olmak zorunda."""
+    _use(body["ch"])
+    act, dry = body["action"], CFG["dry_run"]
+    if act == "send":  # senin hesabınla chate mesaj
+        text = str(body["text"]).strip()
+        if not 0 < len(text) <= 500:
+            raise ValueError("Mesaj boş ya da 500 karakterden uzun")
+        kick.send(text)
+        return {"dry": dry}
+    if act == "delete":
+        row = db.message(str(body["message_id"]))
+        if row is None:
+            raise ValueError("Mesaj bu kanalda yok")
+        kick.delete(row["id"])
+        db.log(row["user_id"], row["username"], "panel", 0, "delete", "chat penceresi", [row])
+        return {"dry": dry}
+    uid = int(body["user_id"])
+    last = db.recent(1, uid)
+    if not last:
+        raise ValueError("Kullanıcı bu kanalda yazmamış")
+    name = last[0]["username"]
+    if act == "timeout":
+        minutes = int(body["minutes"])
+        if not 1 <= minutes <= 10080:
+            raise ValueError("Süre 1 ile 10080 dakika arasında olmalı")
+        kick.timeout(uid, minutes, "Chat penceresi")
+        db.log(uid, name, "panel", 0, "timeout", f"{minutes} dk, chat penceresi", [])
+    elif act == "ban":
+        kick.ban(uid, "Chat penceresi")
+        db.log(uid, name, "panel", 0, "ban", "chat penceresi", [])
+    elif act == "unban":
+        kick.unban(uid)
+    else:
+        raise ValueError("Bilinmeyen aksiyon")
+    return {"dry": dry}
 
 
 def action(body):
@@ -102,14 +165,13 @@ def action(body):
 
 def save_config(body):
     save(body)
-    db.init()  # kanal ya da yazdırma modu değiştiyse o kanalın veritabanına geç
 
 
 def run(body):
     """Başlat / durdur."""
     if body["on"] and not (channel() and channel()["chatroom_id"]):
         raise ValueError("Önce Kurulum sayfasından kanalını ve chat odasını bağla")
-    STATE["running"] = bool(body["on"])
+    set_running(bool(body["on"]))
 
 
 def announce(body):
@@ -143,12 +205,13 @@ def quit_app(body):
     threading.Timer(0.3, os._exit, [0]).start()  # cevap gittikten sonra kapan
 
 
-ROUTES = {"/api/config": save_config, "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/bottest": bot_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+ROUTES = {"/api/config": save_config, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def _local(self):
+        CURRENT.set(selected())  # panel her istekte düzenlenen kanalın ayarı ve kayıtlarıyla çalışır
         # Başka bir sitenin tarayıcı üzerinden panele istek atmasını engelle (DNS rebinding / CSRF).
         ok = self.headers.get("Host", "").rsplit(":", 1)[0] in ("localhost", "127.0.0.1")
         if not ok:
@@ -167,8 +230,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._local():
             return
         url = urllib.parse.urlparse(self.path)
-        if url.path == "/":
-            body = PAGE.read_bytes().replace(b"{{VERSION}}", VERSION.encode())
+        if url.path in ("/", "/chat"):
+            body = (PAGE if url.path == "/" else CHAT).read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -185,9 +248,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, user_history(urllib.parse.parse_qs(url.query)))
             except (KeyError, ValueError, IndexError):
                 self._json(400, {"error": "Geçersiz istek"})
-        elif url.path == "/api/emotes":
+        elif url.path in ("/api/emotes", "/api/badges"):
             try:
-                self._json(200, kick.emote_groups())
+                q = urllib.parse.parse_qs(url.query)
+                if q.get("ch"):  # chat penceresi her kanalın kendi emote ve rozetlerini ister
+                    _use(q["ch"][0])
+                self._json(200, kick.emote_groups() if url.path == "/api/emotes" else kick.subscriber_badges())
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif url.path == "/api/log":
@@ -195,6 +261,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, log_page(urllib.parse.parse_qs(url.query)))
             except ValueError:
                 self._json(400, {"error": "Geçersiz istek"})
+        elif url.path == "/api/channels":
+            self._json(200, channels_state())
+        elif url.path == "/api/feed":
+            try:
+                self._json(200, feed(urllib.parse.parse_qs(url.query)))
+            except (KeyError, ValueError, IndexError) as e:
+                self._json(400, {"error": str(e) or "Geçersiz istek"})
         elif url.path == "/api/violations":
             self._json(200, violations(urllib.parse.parse_qs(url.query)))
         else:

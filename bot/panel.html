@@ -154,6 +154,7 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
   <select id="channel" title="Botun çalıştığı kanal" style="width:auto"></select>
   <div class="spacer"></div>
   <div id="pills" class="row"></div>
+  <button class="btn" id="chatwin" title="Bütün kanalların chatini yan yana açar">Chat</button>
   <button class="btn" id="power"></button>
   <button class="btn danger" id="quit" title="Botu tamamen kapatır">Kapat</button>
 </header>
@@ -327,6 +328,16 @@ function wordDialog(w) {
 // ---- kurulum yardımcıları
 const current = () => cfg.channels.find(c => c.slug.toLowerCase() === cfg.channel.toLowerCase());
 const ready = () => !!(current() && current().chatroom_id);
+// Kanal değişince o kanalın ayarı yüklenir; kaydedilmemiş değişiklik varsa sorulur.
+async function selectChannel(slug) {
+  if (isDirty() && !confirm("Kaydedilmemiş değişiklikler var. Kanal değişirse kaybolacak. Devam edilsin mi?")) return render();
+  try {
+    await api("/api/select", { slug });
+    cfg = null; saved = ""; users = null; hist = null; logs = null; itemsKey = "";
+    await poll(); render(); if (page === "inceleme") loadItems();
+    toast(`${slug} kanalı seçildi`);
+  } catch (e) { toast(e.message, true); render(); }
+}
 async function saveCfg(message) {
   try {
     await api("/api/config", cfg);
@@ -416,9 +427,9 @@ const VIEWS = {
       card("Çalışma modu",
         toggle("dry_run", "Yazdırma modu", "Açıkken bot hiçbir mesajı silmez, kimseyi susturmaz; yalnızca ne yapacağını kaydeder. Kayıtlar ayrı bir deneme defterine gider.")),
       card("Kanallar",
-        h("p", { class: "hint", style: "margin-top:-6px" }, "Bot aynı anda tek kanalda çalışır. Başka bir kanalda kullanmak için o kanalda moderatör olmalısın."),
+        h("p", { class: "hint", style: "margin-top:-6px" }, "Bot bütün kanallarda aynı anda çalışır. Her kanalın ayarları, kayıtları ve Başlat/Durdur düğmesi ayrıdır; panel seçili kanalı gösterir. Başka bir kanalda kullanmak için o kanalda moderatör olmalısın. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar."),
         h("div", { class: "msgs" }, cfg.channels.map((c, i) => h("label", { class: "msg", style: "cursor:pointer;align-items:center" },
-          h("input", { type: "radio", name: "ch", checked: c.slug.toLowerCase() === cfg.channel.toLowerCase(), onchange: () => { set("channel", c.slug); render(); } }),
+          h("input", { type: "radio", name: "ch", checked: c.slug.toLowerCase() === cfg.channel.toLowerCase(), onchange: () => selectChannel(c.slug) }),
           h("span", { class: "u" }, c.slug), h("span", { class: "t hint" }, c.chatroom_id ? "chat odası bağlı" : "chat odası bağlı değil"),
           cfg.channels.length > 1 && c.slug.toLowerCase() !== cfg.channel.toLowerCase() &&
             h("button", { class: "x", title: "Kaldır", onclick: e => { e.preventDefault(); cfg.channels.splice(i, 1); markDirty(); render(); } }, "×")))),
@@ -829,10 +840,14 @@ function showNotes(notes) {
   if (notes.length) lastNote = Math.max(lastNote ?? 0, ...notes.map(n => n.id));
   else lastNote ??= 0;
   for (const n of fresh) {
-    const title = `${n.username} · ${n.kind}`;
+    const title = `${n.channel ? n.channel + " · " : ""}${n.username} · ${n.kind}`;
     if (window.Notification && Notification.permission === "granted") {
       const note = new Notification(title, { body: n.text, tag: "kb" + n.id });
-      note.onclick = () => { window.focus(); openUser(n.user_id, n.username); note.close(); };
+      note.onclick = async () => {
+        window.focus(); note.close();
+        if (n.channel && n.channel !== cfg.channel.toLowerCase()) await selectChannel(n.channel);  // olay başka kanaldaysa önce ona geç
+        openUser(n.user_id, n.username);
+      };
     } else toast(`${title}: ${n.text}`);
   }
 }
@@ -873,8 +888,12 @@ async function quit() {
   document.body.replaceChildren(h("div", { class: "empty", style: "margin:60px auto;max-width:420px" }, "Bot kapatıldı. Bu sekmeyi kapatabilirsin."));
 }
 $("quit").onclick = quit;
+// Chat ayrı pencerede açılır; "Daima üstte tut" düğmesi pencerenin içinde.
+$("chatwin").onclick = () => {
+  window.open("/chat", "kickbot-chat", "popup,width=1100,height=650");
+};
 $("discard").onclick = () => { cfg = JSON.parse(saved); render(); };
-$("channel").onchange = e => { set("channel", e.target.value); render(); };
+$("channel").onchange = e => selectChannel(e.target.value);
 // Sekmeyi kapatmak uygulamayı da kapatır: tarayıcı onay sorar; onaylanırsa sayfa kapanırken sunucuya haber gider
 // (sayfa yenilemesinde sunucu 8 sn içinde yeni istek görüp kapanmaz).
 window.addEventListener("beforeunload", e => { if (!leaving) e.preventDefault(); });
