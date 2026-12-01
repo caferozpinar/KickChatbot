@@ -445,6 +445,44 @@ class Handle(unittest.TestCase):
         old["clip"] = {"enabled": True, "default_seconds": 30}          # v1.0.24-25'te kaydedilmiş
         self.assertNotIn("clip", validate(migrate(old)))
 
+    def test_review_model_down(self, llm, kick):
+        moderation.handle(event("selam", uid=40, mid="r1"))
+        moderation.handle(event("@Charasy bak buraya", uid=41, mid="r2"))
+        with mock.patch.object(llm_real, "ask", side_effect=OSError("bağlantı reddedildi")):
+            llm_real.review("r2")                                        # Ollama kapalı: etiket kaybolmaz
+        v = db.violations(1)[0]
+        self.assertEqual((v["rule"], v["status"], v["user_id"]), ("etiket", "open", 41))
+        self.assertIn("model hatası", v["detail"])
+
+    def test_worker_keeps_order(self, llm, kick):
+        import queue, bot.__main__ as main_mod
+        seen = []
+        work = queue.Queue()
+        for i in range(5):
+            work.put(("test", {"id": f"q{i}", "content": f"m{i}", "sender": {"id": 7, "username": "u7", "identity": None}}))
+        with mock.patch.object(moderation, "handle", side_effect=lambda ev: seen.append(ev["content"])):
+            t = threading.Thread(target=main_mod._worker, args=(work,), daemon=True)
+            t.start()
+            for _ in range(100):
+                if len(seen) == 5: break
+                threading.Event().wait(0.02)
+        self.assertEqual(seen, ["m0", "m1", "m2", "m3", "m4"])        # sırayla, hiçbiri atlanmadan
+
+    def test_indexes_and_bot_deleted_count(self, llm, kick):
+        names = [r["name"] for r in db._q("SELECT name FROM sqlite_master WHERE type='index'")]
+        self.assertTrue({"messages_user", "violations_user"} <= set(names))
+        db.log(77, "botcuk", "bot", 0, "ban", "kalıp", [])
+        self.assertEqual({u["user_id"]: u["deleted"] for u in db.users()}[77], 1)  # reklam botunun mesajı da silinmişti
+
+    def test_save_drops_removed_channel(self, llm, kick):
+        two = copy.deepcopy(TEST_CFG)
+        two["channels"].append({"slug": "b", "chatroom_id": 2, "broadcaster_user_id": 2})
+        bot.load_flat(two)
+        flat = dict(CFG)
+        flat["channels"] = flat["channels"][:1]
+        bot.save(flat)
+        self.assertEqual(set(bot._SETTINGS), {"", "test"})
+
     def test_migrate(self, llm, kick):
         old = {"blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [
             {"word": "a", "anywhere": False, "targeted": False}, {"word": "b", "anywhere": True, "targeted": True}]}}

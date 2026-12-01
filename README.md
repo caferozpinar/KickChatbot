@@ -68,7 +68,8 @@ Sonra uygulama menüsünden **kick-bot**'u aç.
 - Sağ üstteki **Başlat / Durdur** düğmesi botu çalıştırır ya da bekletir.
 - Bot **Yazdırma modu**nda başlar: hiçbir şeyi silmez, yalnızca ne yapacağını kaydeder. Sonuçlardan emin olunca
   Genel sayfasından kapat.
-- Tarayıcı sekmesini kapatmak botu durdurmaz. Tamamen kapatmak için Genel → **Uygulamayı kapat**.
+- Panel sekmesini kapatırsan bot da kapanır (tarayıcı önce sorar); üstte açtığın chat penceresi açıksa bot onunla
+  çalışmaya devam eder. Kapatmak için üstteki **Kapat** düğmesi. Bot kapanınca chat penceresi de kendiliğinden kapanır.
 - Güncellemek için yeni sürümü indirip eskisinin yerine koy; ayarların silinmez.
 
 Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.

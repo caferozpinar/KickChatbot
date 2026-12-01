@@ -12,3 +12,5 @@ build/
 dist/
 *.spec
 bot/VERSION
+config.json.bak
+config.tmp

@@ -190,10 +190,6 @@ def action(body):
     db.annotate(v["id"], note + dry)
 
 
-def save_config(body):
-    save(body)
-
-
 def run(body):
     """Başlat / durdur."""
     if body["on"] and not (channel() and channel()["chatroom_id"]):
@@ -232,7 +228,7 @@ def quit_app(body):
     threading.Timer(0.3, os._exit, [0]).start()  # cevap gittikten sonra kapan
 
 
-ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save_config, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
+ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
           "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
@@ -257,6 +253,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._local():
             return
         url = urllib.parse.urlparse(self.path)
+        if _bye and url.path in ("/api/state", "/api/feed"):  # panel yenilendi ya da chat penceresi hâlâ açık: kapanma
+            _bye.cancel()
         if url.path in ("/", "/chat"):
             body = (PAGE if url.path == "/" else CHAT).read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
@@ -265,8 +263,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif url.path == "/api/state":
-            if _bye:  # sayfa yenilendi, kapanmıyor
-                _bye.cancel()
             self._json(200, state())
         elif url.path == "/api/users":
             self._json(200, [dict(u) for u in db.users(urllib.parse.parse_qs(url.query).get("q", [""])[0][:50])])

@@ -1,2 +1,4 @@
 """Paketlenmiş uygulamanın (PyInstaller) giriş noktası."""
-import bot.__main__  # noqa: F401
+from bot.__main__ import main
+
+main()

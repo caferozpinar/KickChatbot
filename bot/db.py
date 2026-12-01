@@ -17,6 +17,8 @@ _SCHEMA = """
         action TEXT, detail TEXT, evidence TEXT, status TEXT, notes TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS examples(text TEXT PRIMARY KEY, label TEXT, note TEXT, at REAL);
     CREATE TABLE IF NOT EXISTS status(user_id INTEGER PRIMARY KEY, state TEXT, until REAL);
+    CREATE INDEX IF NOT EXISTS messages_user ON messages(user_id);
+    CREATE INDEX IF NOT EXISTS violations_user ON violations(user_id);
 """
 
 
@@ -77,7 +79,7 @@ def mark_deleted(mid):
 
 def feed(after=0, n=150):
     """Chat penceresi: 'after' sırasından sonraki mesajlar, eskiden yeniye; after 0 ise son n mesaj.
-    deleted_after: silinme bilgisi sonradan gelebilir, pencerenin bildiği son n mesajdan silinenlerin id'leri de döner."""
+    deleted: silinme bilgisi sonradan gelebilir, son 300 mesajdan silinenlerin id'leri de döner."""
     rows = _q("SELECT rowid seq, id, at, user_id, username, content, exempt, deleted, identity FROM messages WHERE rowid > ? ORDER BY rowid DESC LIMIT ?", after, n)
     gone = _q("SELECT id FROM (SELECT id, deleted FROM messages ORDER BY rowid DESC LIMIT 300) WHERE deleted=1")
     top = _q("SELECT COALESCE(MAX(rowid), 0) m FROM messages")[0]["m"]  # yazdırma modu değişince dosya değişir, sıra geri gidebilir
@@ -153,7 +155,7 @@ def users(name=""):
     decay()
     return _q("""
         SELECT v.user_id, MAX(v.username) username, MAX(v.at) last,
-               SUM(v.action IN ('delete', 'sil') OR (v.rule = 'blacklist' AND v.action IN ('timeout', 'ban'))) deleted,
+               SUM(v.action IN ('delete', 'sil') OR (v.rule IN ('blacklist', 'bot') AND v.action IN ('timeout', 'ban'))) deleted,
                SUM(v.action = 'timeout') timeouts, SUM(v.action = 'ban') bans,
                COALESCE((SELECT c.count FROM counters c WHERE c.user_id = v.user_id AND c.rule = 'blacklist'), 0) strikes,
                (SELECT s.state FROM status s WHERE s.user_id = v.user_id) state,
