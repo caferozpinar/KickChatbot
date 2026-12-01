@@ -25,6 +25,7 @@ TEST_CFG = {
     "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3,
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
+    "clip": {"enabled": False, "default_seconds": 30},
     "commands": {"cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
     "helpers": {"nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
 }
@@ -387,6 +388,45 @@ class Handle(unittest.TestCase):
         self.assertIsNone(panel.ROUTES["/api/check"](copy.deepcopy(TEST_CFG)))
         with self.assertRaises(ValueError):
             panel.ROUTES["/api/check"]({"dry_run": True})
+
+    def test_clip_command(self, llm, kick):
+        moderation.handle(event("!clip"))                                  # kapalıyken dokunulmaz
+        kick.clip.assert_not_called()
+        CFG["clip"]["enabled"] = True
+        moderation._last_clip[0] = 0
+        done = threading.Event()
+        kick.clip.side_effect = lambda s, t: (done.set(), "https://kick.com/test/clips/clip_1")[1]
+        moderation.handle(event("!CLIP 45 güzel an", uid=3))
+        self.assertTrue(done.wait(2))
+        kick.clip.assert_called_once_with(45, "güzel an")
+        for _ in range(50):                                                # link ayrı iş parçacığında yazılır
+            if kick.send.call_args_list: break
+            threading.Event().wait(0.02)
+        kick.send.assert_called_with("@u3 https://kick.com/test/clips/clip_1")
+        moderation.handle(event("!clip", uid=4))                            # 60 sn dolmadı
+        self.assertIn("sn bekle", kick.send.call_args.args[0])
+        moderation._last_clip[0] = 0
+        moderation.handle(event("!clip 5", uid=5))                          # Kick sınırı 10-180
+        self.assertEqual(kick.send.call_args.args[0], "@u5 clip süresi 10 ile 180 saniye arasında olmalı")
+        self.assertEqual(kick.clip.call_count, 1)
+
+    def test_clip_requests(self, llm, kick):
+        real = bot.kick  # moderation.kick bu testte sahte; gerçek modül
+        calls = []
+        def fake(method, url, **kw):
+            calls.append((method, url.replace(real.WEB, ""), kw.get("body"), kw.get("token")))
+            if url.endswith("/livestream"):
+                return {"data": live}
+            return {"data": {"id": "clip_X", "source_duration": 75}}
+        with mock.patch.object(real, "_http", side_effect=fake), mock.patch.object(real, "SESSION") as ses:
+            ses.exists.return_value, ses.read_text.return_value = True, "tok\n"
+            live = {}
+            self.assertIsNone(real.clip(30, ""))                                    # yayın kapalı
+            live = {"livestream": {"id": "vid-1", "title": "Uzun yayın başlığı " * 5}}
+            CFG["dry_run"] = False
+            self.assertEqual(real.clip(30, ""), "https://kick.com/test/clips/clip_X")
+        self.assertEqual(calls[-2], ("POST", "/clips", {"video_id": "vid-1"}, "tok"))
+        self.assertEqual(calls[-1], ("POST", "/clips/clip_X/finalize", {"title": ("Uzun yayın başlığı " * 5)[:50], "trim_duration": 30, "trim_start": 45}, "tok"))
 
     def test_config_file(self, llm, kick):
         tmp = pathlib.Path(tempfile.mkdtemp()) / "config.json"
