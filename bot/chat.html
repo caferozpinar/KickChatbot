@@ -223,14 +223,20 @@ function lineEl(ch, m) {
 
 // ---- emote seçici (kanalın kendi emoteleri)
 const emotes = {};  // kanal -> grup listesi (promise)
+// Emote paneli: ☺ açar/kapatır; dışarı tıklamak, Esc ve mesaj göndermek kapatır.
+function closeEmotes(box) { box.querySelectorAll(".epanel").forEach(p => p.remove()); }
 function picker(ch, onPick) {
-  let panel = null;
+  let loading = false;
   const wrap = h("span");
-  const close = e => { if (panel && !panel.contains(e.target) && !wrap.contains(e.target)) { panel.remove(); panel = null; document.removeEventListener("mousedown", close); } };
+  const send = () => wrap.closest(".send");
+  const outside = e => { if (!send()?.contains(e.target)) { closeEmotes(document); document.removeEventListener("mousedown", outside); } };
   const open = async () => {
-    if (panel) return close({ target: document.body });
+    if (send().querySelector(".epanel")) return closeEmotes(send());
+    if (loading) return;  // liste Kick'ten gelirken ikinci tıklama ikinci panel açmasın
+    loading = true;
     emotes[ch] ??= api("/api/emotes?ch=" + encodeURIComponent(ch)).catch(e => { delete emotes[ch]; toast("Emoteler alınamadı: " + e.message, true); return null; });
     const groups = await emotes[ch];
+    loading = false;
     if (!groups) return;
     const list = h("div");
     const search = h("input", { placeholder: "Emote ara", oninput: () => fill(search.value.toLowerCase()) });
@@ -239,10 +245,10 @@ function picker(ch, onPick) {
       return hits.length ? [h("h3", null, g.name), h("div", null, hits.map(e => h("button", { type: "button", title: e.name, onclick: () => onPick(e.name) }, emoteImg(e.id, e.name))))] : [];
     }));
     fill("");
-    panel = h("div", { class: "epanel" }, search, list);
-    wrap.closest(".send").append(panel);
+    closeEmotes(send());
+    send().append(h("div", { class: "epanel" }, search, list));
     search.focus();
-    document.addEventListener("mousedown", close);
+    document.addEventListener("mousedown", outside);
   };
   wrap.append(h("button", { type: "button", title: "Emote", onclick: open }, "☺"));
   return wrap;
@@ -253,7 +259,7 @@ function composer(ch) {
     const text = input.value.trim();
     if (!text) return;
     input.disabled = true;
-    if (await act(ch, { action: "send", text }, "Gönderildi")) input.value = "";
+    if (await act(ch, { action: "send", text }, "Gönderildi")) { input.value = ""; closeEmotes(input.closest(".send")); }
     input.disabled = false; input.focus();
   };
   return h("div", { class: "send" }, input,
@@ -357,7 +363,7 @@ async function openUser(ch, id, name, idt) {
       ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + "  "), content(m.content)))].flat());
   } catch (e) { body.replaceChildren(h("p", { class: "m" }, e.message)); }
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".drawer, .menu").forEach(d => d.remove()); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".drawer, .menu, .epanel").forEach(d => d.remove()); });
 
 async function refreshChannels() {
   try {
