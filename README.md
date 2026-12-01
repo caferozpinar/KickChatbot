@@ -33,6 +33,12 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.
 - **Komutlar:** biri `!abone` gibi bir komut yazınca bot onu etiketleyerek ayarladığın cevabı yazar.
 - **Duyurular:** yalnızca yayın açıkken, rastgele sırayla, ayarladığın aralıklarla chate yazılır; istediğin duyuruyu kutusunu kaldırıp kapatabilirsin.
+- **Cross ban:** reklam botu gibi her yerden atılması gerekenler için. "Cross ban'e katıl" açık olan kanallarda chat
+  penceresindeki ban menüsünden ya da İnceleme'den **Cross ban** seçilince kullanıcı katılan bütün kanallarda kalıcı
+  banlanır. Normal ban, timeout ve silme yalnızca o kanalda kalır.
+- **Ayar aktarma:** ayarları başlık başlık seçip metin olarak kopyala, başkasıyla paylaş. Gelen metinden hangi
+  ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
+  uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
 - **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı; Detay'a
   basınca olayları ve bütün mesajları altında açılır. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,

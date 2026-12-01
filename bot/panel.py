@@ -2,7 +2,7 @@
 import http.server, json, os, threading, urllib.parse
 from pathlib import Path
 
-from . import CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, llm, moderation, rules, save, select, selected, set_running, slugs
+from . import CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
@@ -63,13 +63,33 @@ def channels_state():
     out = []
     for c in list(ROOT["channels"]):
         CURRENT.set(c["slug"].lower())
-        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"]})
+        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"], "cross_ban": CFG["cross_ban"]})
     return out
 
 
 def feed(query):
     _use(query["ch"][0])
     return db.feed(int(query.get("after", ["0"])[0]))
+
+
+def cross_ban(uid, name, source):
+    """Kullanıcıyı cross ban'e katılan bütün kanallarda banlar (kaynak kanal da katılıyor olmalı).
+    Her kanal kendi yazdırma moduna uyar; bir kanaldaki hata (ör. orada moderatör değilsin) diğerlerini durdurmaz."""
+    if not CFG["cross_ban"]:
+        raise ValueError("Bu kanal cross ban'e katılmıyor; Genel sayfasından aç")
+    done, dry, failed = [], [], []
+    for c in list(ROOT["channels"]):
+        CURRENT.set(c["slug"].lower())
+        if not CFG["cross_ban"]:
+            continue
+        try:
+            kick.ban(uid, f"Cross ban ({source})")
+            db.log(uid, name, "panel", 0, "ban", f"cross ban, kaynak: {source}", [])
+            (dry if CFG["dry_run"] else done).append(c["slug"])
+        except Exception as e:
+            failed.append({"slug": c["slug"], "error": str(e)[:200]})
+    CURRENT.set(source.lower())
+    return {"done": done, "dry": dry, "failed": failed}
 
 
 def chat_action(body):
@@ -103,6 +123,8 @@ def chat_action(body):
     elif act == "ban":
         kick.ban(uid, "Chat penceresi")
         db.log(uid, name, "panel", 0, "ban", "chat penceresi", [])
+    elif act == "crossban":
+        return {"cross": cross_ban(uid, name, body["ch"])}
     elif act == "unban":
         kick.unban(uid)
     else:
@@ -152,6 +174,11 @@ def action(body):
             kick.ban(uid, "Panel")
             note = f"{users[uid]}: kalıcı ban"
             db.log(uid, users[uid], "panel", 0, "ban", "", [])
+        elif act == "crossban":
+            r = cross_ban(uid, users[uid], channel()["slug"])
+            note = f"{users[uid]}: cross ban → " + ", ".join(r["done"] + [s + " (yazdırma)" for s in r["dry"]] + [f["slug"] + " (hata)" for f in r["failed"]])
+            db.annotate(v["id"], note)
+            return {"cross": r}
         elif act == "unban":
             kick.unban(uid)
             note = f"{users[uid]}: timeout/ban kaldırıldı"
@@ -205,7 +232,7 @@ def quit_app(body):
     threading.Timer(0.3, os._exit, [0]).start()  # cevap gittikten sonra kapan
 
 
-ROUTES = {"/api/config": save_config, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
+ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save_config, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
           "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 

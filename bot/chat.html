@@ -179,9 +179,15 @@ let shown = null;
 try { shown = JSON.parse(localStorage.getItem("chat.shown")); } catch (e) {}
 const isShown = slug => !shown || shown.includes(slug);
 
+const crossOn = ch => channels.find(c => c.slug.toLowerCase() === ch.toLowerCase())?.cross_ban;
 async function act(ch, body, done) {
   try {
     const r = await api("/api/chat", { ch, ...body });
+    if (r.cross) {  // cross ban: hangi kanalda ne oldu
+      const parts = [...r.cross.done, ...r.cross.dry.map(s => s + " (yazdırma, uygulanmadı)"), ...r.cross.failed.map(f => `${f.slug} (hata: ${f.error})`)];
+      toast(`${done}: ${parts.join(", ")}`, r.cross.failed.length > 0);
+      return true;
+    }
     toast(r.dry ? `${ch}: yazdırma modu açık, uygulanmadı (kaydedildi)` : done);
     return true;
   } catch (e) { toast(e.message, true); return false; }
@@ -206,7 +212,9 @@ function lineEl(ch, m) {
   let idt = null;
   try { idt = m.identity ? JSON.parse(m.identity) : null; } catch (e) {}
   const to = h("button", { title: "Timeout", onclick: e => menu(e.currentTarget, TIMEOUTS.map(([l, min]) => [l, () => act(ch, { action: "timeout", user_id: m.user_id, minutes: min }, `${m.username}: ${l} timeout`)])) }, icon("timeout"));
-  const ban = h("button", { title: "Kalıcı ban (onay için iki kez tıkla)", onclick: () => sure(ban, () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)) }, icon("ban"));
+  const ban = h("button", { title: "Ban", onclick: e => menu(e.currentTarget, [
+    ["Ban (bu kanal)", () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)],
+    ...(crossOn(ch) ? [["Cross ban (bütün kanallar)", () => act(ch, { action: "crossban", user_id: m.user_id }, `${m.username} cross ban`)]] : [])]) }, icon("ban"));
   return h("div", { class: "line" + (m.deleted ? " del" : ""), "data-id": m.id, title: clock(m.at) },
     h("span", { class: "qa" },
       h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban),
@@ -360,6 +368,7 @@ async function openUser(ch, id, name, idt) {
     h("div", { class: "da" },
       ...TIMEOUTS.slice(1, 4).map(([l, min]) => h("button", { onclick: () => act(ch, { action: "timeout", user_id: id, minutes: min }, `${name}: ${l} timeout`) }, l)),
       banBtn,
+      crossOn(ch) && (() => { const b = h("button", { class: "ban", title: "Cross ban'e katılan bütün kanallarda kalıcı ban", onclick: () => sure(b, () => act(ch, { action: "crossban", user_id: id }, `${name} cross ban`), "Cross ban") }, "Cross ban"); return b; })(),
       h("button", { onclick: () => act(ch, { action: "unban", user_id: id }, `${name}: ceza kaldırıldı`) }, "Cezayı kaldır")),
     body);
   document.body.append(drawer);
