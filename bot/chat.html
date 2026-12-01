@@ -16,12 +16,9 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .top { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
 .top .brand { font-weight: 700; font-size: 13px; } .top .brand span { color: var(--accent); }
-.top .grow { flex: 1; }
 .pick { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); user-select: none; cursor: pointer; font-size: 13px; }
 .pick.on { color: var(--text); border-color: var(--accent); }
 .pick input { display: none; }
-.pin { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 3px 10px; font-size: 13px; }
-.pin.on { border-color: var(--accent); color: var(--accent); }
 .cols { flex: 1; display: flex; min-height: 0; overflow-x: auto; }
 .col { flex: 1 1 0; min-width: 300px; display: flex; flex-direction: column; border-right: 1px solid var(--line); position: relative; }
 .col:last-child { border-right: 0; }
@@ -66,7 +63,6 @@ button { cursor: pointer; }
 .epanel button:hover { background: var(--raised); }
 .epanel img { height: 28px; }
 .empty { color: var(--muted); padding: 30px; text-align: center; margin: auto; }
-.away { margin: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 10; box-shadow: -8px 0 24px rgba(0,0,0,.4); }
 .drawer .dh { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .drawer .dh b { font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -92,7 +88,9 @@ button { cursor: pointer; }
 "use strict";
 // Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
 const MAX = 200;  // sütun başına tutulan mesaj: uzun yayında sayfa ağırlaşmasın
-const IN_PIP = new URLSearchParams(location.search).has("pip");  // üstte tutulan pencerenin içindeyiz
+// Sayfa üç yerde açılır: panelin Chat sekmesinde (?embed), Windows'ta üstte duran pencerede (?pip) ve Linux'ta ayrı
+// pencerede (?pin). Linux'ta pencereyi KDE kuralı üstte tutar: başlığında "kick-bot chat (üstte)" geçen pencere.
+if (new URLSearchParams(location.search).has("pin")) document.title = "kick-bot chat (üstte)";
 const ACTIONS = { delete: "mesaj silindi", timeout: "timeout", ban: "ban", inceleme: "inceleme", sil: "model sildi", serbest: "serbest" };
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const $ = id => document.getElementById(id);
@@ -288,30 +286,8 @@ function drawHead(c) {
     c.dry_run && h("span", { class: "tag warn", title: "Bu kanalda aksiyonlar uygulanmaz, yalnızca kaydedilir" }, "yazdırma")].filter(Boolean));
 }
 
-// ---- daima üstte: tarayıcının pencere içinde pencere özelliği (Chrome, Edge, Brave). Diğer uygulamaların da üstünde kalır.
-let pipWin = null;
-async function pin() {
-  if (IN_PIP) { try { window.top.close(); } catch (e) {} return; }
-  if (pipWin) return pipWin.close();
-  if (!window.documentPictureInPicture) return toast("Bu tarayıcı 'pencere içinde pencere' desteklemiyor. Chrome, Edge ya da Brave kullan.", true);
-  try {
-    pipWin = await documentPictureInPicture.requestWindow({ width: innerWidth, height: innerHeight });
-  } catch (e) { return toast("Üstte tutulamadı: " + e.message, true); }
-  pipWin.document.title = "kick-bot chat";
-  pipWin.document.body.style.cssText = "margin:0;background:#0b0e0f;overflow:hidden";
-  const f = pipWin.document.createElement("iframe");
-  f.src = location.origin + "/chat?pip=1";
-  f.style.cssText = "border:0;width:100vw;height:100vh;display:block";
-  pipWin.document.body.append(f);
-  // Üstteki pencere açıkken burası boş kalır (iki kopya aynı anda veri çekmesin); kapanınca geri gelir.
-  $("cols").replaceChildren(h("div", { class: "away" }, "Chat üstte tutulan pencerede açık.", h("button", { class: "pin", onclick: () => pipWin && pipWin.close() }, "Buraya geri al")));
-  stopped = true;
-  pipWin.addEventListener("pagehide", () => { pipWin = null; stopped = false; layout(); drawTop(); });
-  drawTop();
-}
-
 function drawTop() {
-  $("top").replaceChildren(h("span", { class: "brand" }, "kick", h("span", null, "-bot"), " chat"),
+  $("top").replaceChildren(...[h("span", { class: "brand" }, "kick", h("span", null, "-bot"), " chat"),
     ...channels.map(c => {
       const s = c.slug.toLowerCase();
       return h("label", { class: "pick" + (isShown(s) ? " on" : "") },
@@ -321,14 +297,11 @@ function drawTop() {
           layout();
         } }), c.slug);
     }),
-    h("span", { class: "grow" }),
-    h("button", { class: "pin" + (IN_PIP || pipWin ? " on" : ""), title: IN_PIP || pipWin ? "Normal pencereye dön" : "Bu pencere, başka uygulamaya geçsen de en üstte kalsın",
-      onclick: pin }, IN_PIP || pipWin ? "📌 Üstte (bırak)" : "📌 Daima üstte tut"));
+    ]);
 }
 
 function layout() {
   drawTop();
-  if (stopped) return;
   const vis = channels.filter(c => isShown(c.slug.toLowerCase()));
   for (const c of vis) {
     cols[c.slug.toLowerCase()] ??= column(c);
@@ -391,12 +364,12 @@ async function refreshChannels() {
     const next = await api("/api/channels");
     const changed = JSON.stringify(next.map(c => c.slug)) !== JSON.stringify(channels.map(c => c.slug));
     channels = next;
-    if (changed) layout(); else { drawTop(); if (!stopped) channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).forEach(drawHead); }
+    if (changed) layout(); else { drawTop(); channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).forEach(drawHead); }
   } catch (e) {}
 }
-let busy = false, stopped = false;
+let busy = false;
 async function tick() {
-  if (busy || stopped) return;
+  if (busy) return;
   busy = true;
   try { await Promise.all(channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).map(c => pull(c.slug.toLowerCase()))); }
   catch (e) {}

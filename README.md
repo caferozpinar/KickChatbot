@@ -8,8 +8,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Birden çok kanal aynı anda:** kendi kanalların ve moderatör olduğun kanallar birlikte çalışır. Her kanalın kendi
   ayarları (yasaklı kelimeler, duyurular, komutlar, reklam botları…), kayıtları ve Başlat/Durdur düğmesi vardır; panel
   üstteki listeden seçilen kanalı gösterir. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar.
-- **Chat penceresi:** paneldeki **Chat** düğmesi bütün kanalların chatini yan yana açar, her sütunun tepesinde kanal
-  adı. Kick'teki gibi her mesajın solunda sil, timeout ve ban; rozetler ve kullanıcı renkleri; her sütunun altında
+- **Chat:** panelin **Chat** sekmesi bütün kanalların chatini yan yana gösterir, her sütunun tepesinde kanal adı;
+  **📌 Üstte aç** ile chat, başka uygulamaya geçsen de en üstte kalan bir pencerede açılır. Kick'teki gibi her mesajın solunda sil, timeout ve ban; rozetler ve kullanıcı renkleri; her sütunun altında
   emote seçicili mesaj yazma alanı. Kullanıcı adına tıklayınca o kanaldaki olayları ve mesajları açılır.
 
 - **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde) ve cezayı
@@ -75,11 +75,11 @@ Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'
 
 ### Chat penceresini her zaman üstte tutmak
 
-- **Windows (Chrome, Edge, Brave):** chat penceresindeki **📌 Daima üstte tut** düğmesine bas. Pencere, başka
-  uygulamaya geçsen de en üstte kalır.
+- **Windows (Chrome, Edge, Brave):** Chat sekmesindeki **📌 Üstte aç** chati tarayıcının her zaman üstte duran
+  penceresinde açar. Bu pencere panel sekmesine bağlıdır; panel kapanırsa o da kapanır.
 - **Linux KDE (Wayland):** tarayıcının üstte tutma özelliği Wayland'da çalışmaz. KDE'ye bir pencere kuralı ekle:
   ```sh
-  kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key title "kick-bot chat"
+  kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key title "kick-bot chat (üstte)"
   kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key titlematch 2
   kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key above true
   kwriteconfig6 --file kwinrulesrc --group kickbot-chat --key aboverule 2
@@ -87,7 +87,8 @@ Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'
   kwriteconfig6 --file kwinrulesrc --group General --key rules kickbot-chat
   qdbus6 org.kde.KWin /KWin reconfigure
   ```
-  (Varsa başka kuralların, `rules` satırına virgülle eklenmeli.) Sonra normal chat penceresi hep üstte kalır.
+  (Varsa başka kuralların, `rules` satırına virgülle eklenmeli.) Sonra **📌 Üstte aç** chati başlığı
+  "kick-bot chat (üstte)" olan ayrı bir pencerede açar, kural onu üstte tutar. Üstte istemiyorsan Chat sekmesini kullan.
 
 ## Bilinmesi gerekenler
 
