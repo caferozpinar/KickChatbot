@@ -11,7 +11,7 @@ CHAT = Path(__file__).with_name("chat.html")
 
 def state():
     return {"config": dict(CFG), "open": db.open_count(), "notes": list(moderation.NOTES),
-            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "session": kick.SESSION.exists(), "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
+            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "session": kick.SESSION.exists(), "login": kick.LOGIN, "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
 
 
 def violations(query):
@@ -233,7 +233,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save_config, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/kick-login": lambda b: kick.login_session(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

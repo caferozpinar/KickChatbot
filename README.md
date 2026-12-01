@@ -31,6 +31,14 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Spam:** art arda benzer mesaj yazana timeout atar.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar.
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.
+- **!clip:** biri `!clip` ya da `!clip 45 başlık` yazınca bot senin hesabınla canlı yayından clip alır ve linkini
+  chate yazar. Süre 10–180 saniye (yazılmazsa varsayılan süre), başlık yazılmazsa yayın başlığı. Kick hesap başına
+  60 saniyede bir clip'e izin verir. Komutlar sayfasından kanal başına açılır; Kick'in kendi `/clip` komutunun yaptığını
+  yapar. Resmi API'de clip olmadığı için sitenin uç noktalarını kullanır, Kick değiştirirse bozulabilir.
+- **Kick'e bağlan:** `!clip` ve sahip olduğun emoteler senin Kick oturumunla çalışır. Panelde **Kick'e bağlan**'a
+  basınca Chrome, Edge ya da Brave ile ayrı bir pencere açılır; kick.com'a bir kez giriş yaparsın, oturum alınır ve
+  pencere kapanır. Pencerenin kendi profili vardır, normal tarayıcına dokunulmaz; giriş hatırlandığı için sonraki
+  bağlanmalarda pencere kendiliğinden kapanır. Oturum yalnızca bu bilgisayarda saklanır.
 - **Komutlar:** biri `!abone` gibi bir komut yazınca bot onu etiketleyerek ayarladığın cevabı yazar.
 - **Duyurular:** yalnızca yayın açıkken, rastgele sırayla, ayarladığın aralıklarla chate yazılır; istediğin duyuruyu kutusunu kaldırıp kapatabilirsin.
 - **Cross ban:** reklam botu gibi her yerden atılması gerekenler için. "Cross ban'e katıl" açık olan kanallarda chat
@@ -95,7 +103,8 @@ Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'
   kanal başlar; diğer kanallar boş başlar. Eski ayar dosyasının yedeği `config.json.bak` olarak alınır.
 - Chat, Kick sitesinin kendi bağlantısından okunur; bu resmi bir yol değildir. Kick değiştirirse okuma durur ve
   düzeltme yeni sürümle gelir. Silme, timeout, ban ve duyurular resmi Kick API'sinden gider.
-- Client Secret ve giriş bilgin yalnızca kendi bilgisayarında saklanır. Kimseyle paylaşma.
+- Client Secret, giriş bilgin ve Kick oturumun yalnızca kendi bilgisayarında saklanır. Kimseyle paylaşma; kick.com
+  çerezlerini (session_token) bir yere yapıştırdıysan Kick'ten çıkış yapıp tekrar gir, eski oturum geçersiz olur.
 - **Model** sayfası isteğe bağlıdır ve kapalı gelir. Açmak için bilgisayarında [Ollama](https://ollama.com) kurulu
   olmalıdır.
 

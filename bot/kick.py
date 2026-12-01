@@ -1,5 +1,5 @@
 """Kick API: OAuth girişi, token yenileme ve botun kullandığı uç noktalar."""
-import base64, copy, hashlib, http.server, json, re, secrets, threading, time, tomllib
+import base64, copy, hashlib, http.server, json, os, re, secrets, shutil, subprocess, sys, threading, time, tomllib
 import urllib.error, urllib.parse, urllib.request
 
 from . import CFG, CURRENT, DATA, SSL, channel, current, db, save, selected
@@ -30,8 +30,8 @@ def has_app():
     return SECRETS.exists() or (DATA / "secrets.toml").exists()
 
 
-def _http(method, url, *, form=None, body=None, token=None, agent="kick-bot"):
-    headers, data = {"User-Agent": agent}, None
+def _http(method, url, *, form=None, body=None, token=None, agent="kick-bot", extra=None):
+    headers, data = {"User-Agent": agent, **(extra or {})}, None
     if form is not None:
         data = urllib.parse.urlencode(form).encode()
         headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -207,6 +207,72 @@ def is_live():
     return bool(data and (data[0].get("stream") or {}).get("is_live"))
 
 
+LOGIN = {"state": "idle", "error": ""}  # "Kick'e bağlan" düğmesinin durumu: idle | waiting | done | error
+PROFILE = DATA / "kick-oturum"  # bağlanma penceresinin kendi tarayıcı profili: giriş hatırlanır, normal tarayıcıya dokunulmaz
+
+
+def _browser():
+    """Yüklü Chrome, Edge ya da Brave; yoksa None."""
+    for name in ("google-chrome", "google-chrome-stable", "brave", "brave-browser", "microsoft-edge", "microsoft-edge-stable", "chromium", "chromium-browser"):
+        if path := shutil.which(name):
+            return path
+    for base in filter(None, (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)"), os.environ.get("LOCALAPPDATA"))):
+        for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
+            if os.path.exists(path := os.path.join(base, rel)):
+                return path
+    return None
+
+
+def _session_cookie(port_file):
+    """Açık bağlanma penceresinden kick.com oturum çerezi; henüz giriş yapılmadıysa None."""
+    from websockets.sync.client import connect
+    port, path = port_file.read_text().split("\n")[:2]
+    with connect(f"ws://127.0.0.1:{port.strip()}{path.strip()}", max_size=None) as ws:
+        ws.send(json.dumps({"id": 1, "method": "Storage.getCookies"}))
+        while (r := json.loads(ws.recv())).get("id") != 1:
+            pass
+        found = next((c["value"] for c in r["result"]["cookies"] if c["name"] == "session_token" and c["domain"].endswith("kick.com")), None)
+        if found:
+            ws.send(json.dumps({"id": 2, "method": "Browser.close"}))
+        return found
+
+
+def login_session():
+    """Ayrı bir tarayıcı penceresinde kick.com'u açar; kullanıcı giriş yapınca oturumu kaydeder ve pencereyi kapatır.
+    Profil saklandığı için sonraki seferlerde giriş hatırlanır, pencere kendiliğinden kapanır."""
+    exe = _browser()
+    if not exe:
+        raise ValueError("Chrome, Edge ya da Brave bulunamadı")
+    if LOGIN["state"] == "waiting":
+        raise ValueError("Bağlanma penceresi zaten açık")
+    port_file = PROFILE / "DevToolsActivePort"
+    port_file.unlink(missing_ok=True)
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False) and "LD_LIBRARY_PATH" in env:  # paketlenmiş uygulamanın kütüphaneleri tarayıcıyı bozmasın
+        env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
+    # Hata ayıklama portu yalnızca bu bilgisayardan, yalnızca pencere açıkken ve yalnızca bu ayrı profilde açılır.
+    proc = subprocess.Popen([exe, f"--user-data-dir={PROFILE}", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+                             "--no-first-run", "--no-default-browser-check", "--new-window", "https://kick.com/"],
+                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    LOGIN.update(state="waiting", error="")
+
+    def wait():
+        end = time.time() + 15 * 60
+        try:
+            while time.time() < end:
+                time.sleep(2)
+                if proc.poll() is not None:
+                    raise ValueError("Pencere giriş yapılmadan kapatıldı")
+                if port_file.exists() and (token := _session_cookie(port_file)):
+                    set_session(token)
+                    return LOGIN.update(state="done")
+            proc.terminate()
+            raise ValueError("15 dakika içinde giriş yapılmadı")
+        except Exception as e:
+            LOGIN.update(state="error", error=str(e)[:200])
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def set_session(token):
     """Boş verilirse siler. Çerezdeki hali (%7C) de kabul edilir."""
     token = urllib.parse.unquote(token.strip())
@@ -243,6 +309,30 @@ def emote_groups():
     groups = _http("GET", "https://kick.com/emotes/" + urllib.parse.quote(_slug()), token=session, agent="Mozilla/5.0")
     return [{"name": g.get("name") or g.get("slug") or "Kanal",
              "emotes": [{"id": e["id"], "name": e["name"]} for e in g["emotes"]]} for g in groups]
+
+
+WEB = "https://web.kick.com/api/v1"
+_WEB_HEADERS = {"Origin": "https://kick.com", "x-app-platform": "web", "Accept": "application/json"}
+
+
+def clip(seconds, title):
+    """Bağlamdaki kanalın canlı yayınından senin hesabınla clip alır, linkini döndürür; yayın kapalıysa None.
+    Kick'in kendi /clip komutunun yaptığı gibi: son 'seconds' saniye. Başlık boşsa yayın başlığı (50 karakter)."""
+    # shortcut: kick.com sitesinin resmi olmayan uç noktaları (sitenin /clip komutuyla aynı); Kick değiştirirse bozulur
+    session = SESSION.read_text().strip() if SESSION.exists() else ""
+    if not session:
+        raise ValueError("Clip için Kick'e bağlı olmak gerekli (panel: Duyurular > Kick'e bağlan)")
+    live = (_http("GET", f"{WEB}/channels/{urllib.parse.quote(_slug())}/livestream", agent="Mozilla/5.0", extra=_WEB_HEADERS) or {}).get("data") or {}
+    stream = live.get("livestream") or {}
+    if not stream.get("id"):
+        return None
+    title = (title or stream.get("title") or "")[:50]
+    if _dry(f"{seconds} sn clip alınır: {title!r}"):
+        return f"https://kick.com/{_slug()}/clips/(yazdırma modu, clip alınmadı)"
+    made = _http("POST", f"{WEB}/clips", body={"video_id": stream["id"]}, token=session, agent="Mozilla/5.0", extra=_WEB_HEADERS)["data"]
+    done = _http("POST", f"{WEB}/clips/{urllib.parse.quote(made['id'])}/finalize", token=session, agent="Mozilla/5.0", extra=_WEB_HEADERS,
+                 body={"title": title, "trim_duration": seconds, "trim_start": max(0, (made.get("source_duration") or seconds) - seconds)})["data"]
+    return f"https://kick.com/{_slug()}/clips/{done.get('id') or made['id']}"
 
 
 _badge_cache = {}  # kanal -> (zaman, rozetler)
