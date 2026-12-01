@@ -945,11 +945,12 @@ function render() {
 // Chat sekmesi: çerçeve bir kez oluşturulur; panel yeniden çizilirken yerinden oynatılmaz (yoksa chat baştan yüklenir).
 const chatFrame = h("iframe", { src: "/chat?embed=1", class: "chatframe", title: "Chat" });
 // Üstte aç: Windows'ta tarayıcının her zaman üstte duran penceresi; Linux'ta ayrı pencere, KDE kuralı başlığından tutar.
+let pinnedWin = null;  // açılan üstte chat penceresi: bot kapatılınca o da kapatılır
 async function openPinned() {
-  if (/Linux/.test(navigator.userAgent)) return window.open("/chat?pin=1", "kickbot-chat", "popup,width=1100,height=650");
+  if (/Linux/.test(navigator.userAgent)) return pinnedWin = window.open("/chat?pin=1", "kickbot-chat", "popup,width=1100,height=650");
   if (!window.documentPictureInPicture) return toast("Bu tarayıcı üstte pencereyi desteklemiyor; Chrome, Edge ya da Brave kullan.", true);
   try {
-    const w = await documentPictureInPicture.requestWindow({ width: 1100, height: 650 });
+    const w = pinnedWin = await documentPictureInPicture.requestWindow({ width: 1100, height: 650 });
     w.document.title = "kick-bot chat";
     w.document.body.style.cssText = "margin:0;background:#0b0e0f;overflow:hidden";
     w.document.body.append(h("iframe", { src: location.origin + "/chat?pip=1", style: "border:0;width:100vw;height:100vh;display:block" }));
@@ -1027,6 +1028,7 @@ async function quit() {
   if (!confirm("Bot tamamen kapatılsın mı? Yeniden açmak için uygulamayı tekrar çalıştırman gerekir.")) return;
   leaving = true;
   try { await api("/api/quit", {}); } catch (e) {}
+  try { pinnedWin?.close(); } catch (e) {}
   document.body.replaceChildren(h("div", { class: "empty", style: "margin:60px auto;max-width:420px" }, "Bot kapatıldı. Bu sekmeyi kapatabilirsin."));
 }
 $("quit").onclick = quit;

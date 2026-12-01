@@ -2,15 +2,15 @@
 import collections.abc, contextvars, copy, json, os, re, shutil, ssl, sys, threading
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent
 
 
 def _data_dir():
     """Ayarların, giriş bilgisinin ve veritabanının durduğu klasör."""
     if os.environ.get("KICK_BOT_DATA"):
         d = Path(os.environ["KICK_BOT_DATA"])
-    elif not getattr(sys, "frozen", False) and (ROOT / "config.json").exists():
-        return ROOT  # kaynak koddan çalışan, ayarı kodun yanında duran kurulum
+    elif not getattr(sys, "frozen", False) and (REPO / "config.json").exists():
+        return REPO  # kaynak koddan çalışan, ayarı kodun yanında duran kurulum
     else:  # Windows: %APPDATA%\kick-bot, Linux: ~/.local/share/kick-bot
         d = Path(os.environ.get("APPDATA") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "kick-bot"
     d.mkdir(parents=True, exist_ok=True)
@@ -273,18 +273,21 @@ def save(flat):
                for s in names}
         per[""] = copy.deepcopy(settings) if not ROOT["channels"] else _SETTINGS[""]
         old_root, old_settings = copy.deepcopy(ROOT), dict(_SETTINGS)
-        ROOT.clear()
-        ROOT.update(root)
-        _SETTINGS.clear()
-        _SETTINGS.update(per)
+        _replace(root, per)
         try:
             _write()
         except Exception:
-            ROOT.clear()
-            ROOT.update(old_root)
-            _SETTINGS.clear()
-            _SETTINGS.update(old_settings)
+            _replace(old_root, old_settings)
             raise
+
+
+def _replace(root, per):
+    """Ayarı yerinde değiştirir. Önce yeni değerler yazılır, sonra kaldırılan kanallar silinir: aynı anda işlenen
+    bir mesaj ayarı hiçbir an boş görmez."""
+    ROOT.update(root)
+    _SETTINGS.update(per)
+    for s in set(_SETTINGS) - set(per):
+        del _SETTINGS[s]
 
 
 def set_running(on):

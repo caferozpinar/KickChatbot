@@ -362,18 +362,25 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") document.que
 async function refreshChannels() {
   try {
     const next = await api("/api/channels");
+    misses = 0;
     const changed = JSON.stringify(next.map(c => c.slug)) !== JSON.stringify(channels.map(c => c.slug));
     channels = next;
     if (changed) layout(); else { drawTop(); channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).forEach(drawHead); }
-  } catch (e) {}
+  } catch (e) { if (e instanceof TypeError) gone(); }
 }
-let busy = false;
+let busy = false, misses = 0;
 async function tick() {
   if (busy) return;
   busy = true;
-  try { await Promise.all(channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).map(c => pull(c.slug.toLowerCase()))); }
-  catch (e) {}
+  try { await Promise.all(channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).map(c => pull(c.slug.toLowerCase()))); misses = 0; }
+  catch (e) { if (e instanceof TypeError) gone(); }  // TypeError: sunucuya hiç ulaşılamadı (bot kapalı)
   busy = false;
+}
+// Bot kapandıysa ayrı açılan chat penceresi de kapanır (panelin içindeki chat paneliyle birlikte gider).
+function gone() {
+  if (++misses < 5 || !/[?&](pin|pip)\b/.test(location.search)) return;
+  try { (window.top || window).close(); } catch (e) {}
+  document.body.replaceChildren(h("div", { class: "empty" }, "Bot kapandı. Bu pencereyi kapatabilirsin."));
 }
 (async () => {
   await refreshChannels();

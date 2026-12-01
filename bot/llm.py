@@ -76,8 +76,13 @@ def ask(system, user, real):
 def review(trigger_id):
     rows = db.recent(CFG["llm"]["context_messages"])
     lines, real = mask(rows, CFG["nick"])
-    out = ask(PROMPT.format(examples=CFG["llm"]["examples"]),
-              "Mesajlar:\n" + "\n".join(f"{i}. {who}: {text}" for i, (who, text) in enumerate(lines, 1)), real)
+    try:
+        out = ask(PROMPT.format(examples=CFG["llm"]["examples"]),
+                  "Mesajlar:\n" + "\n".join(f"{i}. {who}: {text}" for i, (who, text) in enumerate(lines, 1)), real)
+    except Exception as e:  # model cevap veremediyse etiket kaybolmasın, karar panele kalsın
+        print(f"[model] hata: {e} -> etiket incelemeye alındı", flush=True)
+        who = next((m for m in rows if m["id"] == trigger_id), rows[-1])
+        return db.log(who["user_id"], who["username"], "etiket", 0, "inceleme", f"model hatası: {e}"[:200], rows, "open")
     decision, idx = out.get("karar"), out.get("mesaj")
     target = rows[idx - 1] if isinstance(idx, int) and 1 <= idx <= len(rows) else None
     # Model çıktısına güvenme: bilinmeyen karar, geçersiz hedef ya da muaf kullanıcı -> hiçbir şey yapma.

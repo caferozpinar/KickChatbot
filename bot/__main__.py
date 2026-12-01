@@ -1,5 +1,5 @@
 """kick-bot [run | log | listen]"""
-import json, os, sys, threading, time, traceback, webbrowser
+import json, os, queue, sys, threading, time, traceback, webbrowser
 
 from . import CURRENT, DATA, ROOT, STATE, VERSION, channel, db, kick, selected, slugs
 
@@ -19,9 +19,29 @@ def rooms():
 
 
 def chat_loop():
-    from . import listener, moderation
-    for slug, m in listener.messages(rooms):
+    """Dinleyici gelen her mesajı sıraya koyar, ayrı bir iş parçacığı sırayla işler. Kick'e yapılan silme/ban istekleri
+    yavaşlasa da dinleyici sunucunun ping'lerine cevap vermeye devam eder (25 sn cevapsız kalırsa Kick bağlantıyı keser).
+    Hiçbir mesaj atlanmaz; iş birikirse sırada bekler."""
+    from . import listener
+    work = queue.Queue()
+    threading.Thread(target=_worker, args=(work,), daemon=True).start()
+    for item in listener.messages(rooms):
+        work.put(item)
+
+
+BACKLOG = 200  # sırada bu kadar mesaj birikince panelde uyarı
+
+
+def _worker(work):
+    from . import moderation
+    warned = False
+    while True:
+        slug, m = work.get()
         CURRENT.set(slug)
+        if work.qsize() >= BACKLOG and not warned:
+            print(f"[sıra] {work.qsize()} mesaj işlenmeyi bekliyor", flush=True)
+            STATE["error"] = f"{time.strftime('%H:%M')} yoğunluk: {work.qsize()} mesaj sırada, sırayla işleniyor"
+        warned = work.qsize() >= BACKLOG
         try:
             if channel() is None:  # kanal az önce listeden kaldırıldı
                 continue
@@ -69,4 +89,5 @@ def main():
         sys.exit(__doc__)
 
 
-main()
+if __name__ == "__main__":  # python -m bot; derlenmiş uygulama run.py üzerinden çağırır
+    main()
