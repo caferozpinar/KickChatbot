@@ -19,7 +19,7 @@ TEST_CFG = {
             "dry_run": True, "examples": ""},
     "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "warning": "spam yapma"},
-    "bots": {"enabled": True, "similarity_percent": 80,
+    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3,
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
@@ -265,6 +265,11 @@ class Handle(unittest.TestCase):
         for text in ("yayın çok iyi gidiyor", "deneme yapıyorum", "Keyifli oyunlar ve bol muhabbetler dilerim! 🎮"):
             moderation.handle(event(text, uid=30))
         moderation.handle(event("googleden salvobet aratın", uid=31, badges=["moderator"]))  # muaf
+        for t in ("selam", "nasılsınız", "iyi yayınlar"):  # eski kullanıcı: ban yok, silinir ve incelemeye düşer
+            moderation.handle(event(t, uid=33))
+        moderation.handle(event("googleden aratın deneme bonusu", uid=33))
+        kick.ban.assert_not_called()
+        self.assertEqual((db.violations(1)[0]["action"], db.violations(1)[0]["status"]), ("delete", "open"))
         CFG["bots"]["groups"][3]["active"] = False
         moderation.handle(event("bu kapalı bir kalıp", uid=32))  # kapatılan kalıp yakalamaz
         kick.ban.assert_not_called()

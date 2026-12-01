@@ -124,9 +124,13 @@ def handle(ev):
         b = CFG["bots"]
         found = b["enabled"] and rules.bot_hit(text, *rules.bot_patterns(b), b["similarity_percent"])
         if found:  # reklam botu: uyarı ya da sayaç yok, doğrudan ban
+            kick.delete(mid)
+            if b["max_messages"] and db.message_count(uid) > b["max_messages"]:  # eski kullanıcı: ban yerine incelemeye
+                db.log(uid, name, "bot", 0, "delete", f"{found} (eski kullanıcı, ban atılmadı)", db.recent(5, uid), "open")
+                print(f"[reklam botu] {name}: {text!r} -> '{found}', eski kullanıcı, silindi ve incelemeye alındı", flush=True)
+                return
             db.log(uid, name, "bot", 0, "ban", found, [me])
             print(f"[reklam botu] {name}: {text!r} -> '{found}', ban", flush=True)
-            kick.delete(mid)
             kick.ban(uid, "Reklam botu")
             return
         hit = rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
