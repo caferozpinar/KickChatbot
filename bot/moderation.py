@@ -121,6 +121,14 @@ def handle(ev):
             db.reset(uid, "caps")
             db.reset(uid, "spam")
         me = {"id": mid, "user_id": uid, "username": name, "content": text}
+        b = CFG["bots"]
+        found = b["enabled"] and rules.bot_hit(text, *rules.bot_patterns(b), b["similarity_percent"])
+        if found:  # reklam botu: uyarı ya da sayaç yok, doğrudan ban
+            db.log(uid, name, "bot", 0, "ban", found, [me])
+            print(f"[reklam botu] {name}: {text!r} -> '{found}', ban", flush=True)
+            kick.delete(mid)
+            kick.ban(uid, "Reklam botu")
+            return
         hit = rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
         if hit:
             entry, word = hit
