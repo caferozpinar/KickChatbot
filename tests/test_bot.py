@@ -409,6 +409,14 @@ class Handle(unittest.TestCase):
         moderation.handle(event("!clip 5", uid=5))                          # Kick sınırı 10-180
         self.assertEqual(kick.send.call_args.args[0], "@u5 clip süresi 10 ile 180 saniye arasında olmalı")
         self.assertEqual(kick.clip.call_count, 1)
+        moderation._last_clip[0] = 0
+        kick.clip.side_effect = RuntimeError("403")                          # Kick reddetti, oturum geçersiz vb.
+        kick.send.reset_mock()
+        moderation.handle(event("!clip", uid=6))
+        for _ in range(50):
+            if kick.send.call_args_list: break
+            threading.Event().wait(0.02)
+        kick.send.assert_called_once_with("@u6 şu anda clip alamıyoruz")
 
     def test_clip_requests(self, llm, kick):
         real = bot.kick  # moderation.kick bu testte sahte; gerçek modül

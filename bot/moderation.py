@@ -64,7 +64,7 @@ def _make_clip(name, seconds, title):
     except Exception as e:  # oturum token'ı geçersiz, Kick sınırı ya da site değişti
         print(f"[clip] alınamadı: {e}", flush=True)
         STATE["error"] = f"{time.strftime('%H:%M')} clip: {e}"[:300]
-        kick.send(f"@{name} clip alınamadı")
+        kick.send(f"@{name} şu anda clip alamıyoruz")
         return
     kick.send(f"@{name} {url}" if url else f"@{name} yayın kapalıyken clip alınamaz")
 
