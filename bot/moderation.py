@@ -1,7 +1,7 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
-import collections, datetime, itertools, threading, time
+import collections, contextvars, datetime, itertools, json, threading, time
 
-from . import CFG, db, kick, llm, rules
+from . import CFG, STATE, current, db, kick, llm, rules
 
 
 def blacklist(targeted=False):
@@ -14,10 +14,10 @@ _note_id = itertools.count(1)
 
 
 def notify(kind, uid, name, text):
-    NOTES.append({"id": next(_note_id), "kind": kind, "user_id": uid, "username": name, "text": text[:200]})
+    NOTES.append({"id": next(_note_id), "channel": current(), "kind": kind, "user_id": uid, "username": name, "text": text[:200]})
 
 
-_last = {}  # komut -> son cevaplanma zamanı
+_last = {}  # (kanal, komut) -> son cevaplanma zamanı
 
 
 def command(text, name):
@@ -26,12 +26,28 @@ def command(text, name):
     for item in c["items"]:
         trigger = item["trigger"].lower()
         if words[:1] == [trigger]:
-            if time.time() - _last.get(trigger, 0) >= c["cooldown_seconds"]:  # aynı komuta art arda yazılınca chat dolmasın
-                _last[trigger] = time.time()
+            key = (current(), trigger)
+            if time.time() - _last.get(key, 0) >= c["cooldown_seconds"]:  # aynı komuta art arda yazılınca chat dolmasın
+                _last[key] = time.time()
                 print(f"[komut] {name}: {trigger}", flush=True)
                 kick.send(f"@{name} {item['response']}")
             return True
     return False
+
+
+def _spawn(fn, *args):
+    """Ayrı iş parçacığında çalıştırır; yeni iş parçacığı kanal bağlamını kendiliğinden almaz, kopyası verilir."""
+    threading.Thread(target=contextvars.copy_context().run, args=(fn, *args), daemon=True).start()
+
+
+def identity(idt):
+    """Chat penceresinde Kick'teki gibi gösterilecek kısım: renk, rozetler, seçili global rozet resimleri."""
+    if not idt:
+        return None
+    return json.dumps({"color": idt.get("color") or "",
+                       "badges": [{"type": b.get("type"), "count": b.get("count")} for b in idt.get("badges") or []],
+                       "images": [{"name": b.get("name"), "src": b["image_url"]} for b in sorted(idt.get("badges_v2") or [], key=lambda b: b.get("sort_order", 0))
+                                  if b.get("selected") and str(b.get("image_url", "")).startswith("https://")]}, ensure_ascii=False)
 
 
 def from_websocket(m, broadcaster_id):
@@ -79,10 +95,14 @@ def helper(ev):
 def mod_event(ev):
     """Başka bir moderatörün (ya da senin Kick arayüzünden) yaptığı silme/timeout/ban olayı.
     Silinen mesaj yasaklı kelime sayacına eklenir; sayaç dolunca bot timeout/ban atar. Timeout ve ban yalnızca kaydedilir."""
-    print(f"[mod olayı] {ev}", flush=True)  # shortcut: olay alanları resmî belgeye değil gözleme dayanıyor; Kick değiştirirse buradan anlaşılır
+    if ev["_event"] == "deleted":  # chat penceresi silineni üstü çizili gösterir; kanal durdurulmuş olsa da
+        db.mark_deleted(str((ev.get("message") or {}).get("id") or ""))
+    if not STATE["running"]:  # durdurulmuş kanalda sayaç ve ceza işlemez
+        return
+    print(f"[mod olayı] {current()} {ev}", flush=True)  # shortcut: olay alanları resmî belgeye değil gözleme dayanıyor; Kick değiştirirse buradan anlaşılır
     if ev["_event"] == "deleted":
         mid = str((ev.get("message") or {}).get("id") or "")
-        if not mid or ("msg", mid) in kick.MINE:
+        if not mid or (current(), "msg", mid) in kick.MINE:
             return
         row = db.message(mid)
         if row is None or row["exempt"]:  # tanımadığımız mesaj ya da muaf kişi
@@ -98,8 +118,8 @@ def mod_event(ev):
             kick.ban(uid, "Moderatör silmeleri")
     elif ev["_event"] == "banned":
         who, by = ev.get("user") or {}, (ev.get("banned_by") or {}).get("username", "?")
-        if who.get("id") is None or ("user", who["id"]) in kick.MINE:
-            kick.MINE.discard(("user", who.get("id")))
+        if who.get("id") is None or (current(), "user", who["id"]) in kick.MINE:
+            kick.MINE.discard((current(), "user", who.get("id")))
             return
         action = "ban" if ev.get("permanent") else "timeout"
         try:
@@ -114,9 +134,11 @@ def handle(ev):
     sender, text, mid = ev["sender"], ev["content"], ev["message_id"]
     uid, name = sender["user_id"], sender["username"]
     exempt = rules.is_exempt(ev, CFG["exempt_badges"])
-    if not db.add_message(mid, uid, name, text, exempt):
+    if not db.add_message(mid, uid, name, text, exempt, identity(sender.get("identity"))):
         return
     db.clear_status(uid)
+    if not STATE["running"]:  # durdurulmuş kanalın mesajları yalnızca kaydedilir (chat penceresi için)
+        return
     if CFG["nick"] and rules.mentions(text, CFG["nick"]) and name.lower() != CFG["nick"].lower():
         notify("etiket", uid, name, text)
     if helper(ev):
@@ -165,7 +187,7 @@ def handle(ev):
             rows = db.recent(CFG["llm"]["context_messages"])
             if CFG["llm"]["enabled"]:
                 print(f"[hedefli kelime] {name}: {text!r} -> '{word}', model yorumluyor...", flush=True)
-                threading.Thread(target=llm.targeted, args=(me, word, rows), daemon=True).start()
+                _spawn(llm.targeted, me, word, rows)
             else:
                 print(f"[hedefli kelime] {name}: {text!r} -> '{word}', incelemeye alındı", flush=True)
                 db.log(uid, name, "hedefli", 0, "inceleme", word, rows, "open")
@@ -205,7 +227,7 @@ def handle(ev):
         if CFG["llm"]["enabled"]:
             print(f"[etiket] {name}: {text!r} -> model yorumluyor...", flush=True)
             # Ayrı iş parçacığı: model saniyelerce sürer, bu sırada dinleyici ping'lere cevap verebilmeli.
-            threading.Thread(target=llm.review, args=(mid,), daemon=True).start()
+            _spawn(llm.review, mid)
         else:  # model kapalıyken etiket, son mesajlarla birlikte panelin inceleme kuyruğuna düşer
             print(f"[etiket] {name}: {text!r} -> incelemeye alındı", flush=True)
             db.log(uid, name, "etiket", 0, "inceleme", "", db.recent(CFG["llm"]["context_messages"]), "open")

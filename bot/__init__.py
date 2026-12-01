@@ -1,5 +1,5 @@
 """Ortak durum: ayarlar (config.json), doğrulama ve botun anlık durumu."""
-import copy, json, os, re, ssl, sys
+import collections.abc, contextvars, copy, json, os, re, shutil, ssl, sys, threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,12 +29,11 @@ DATA = _data_dir()
 CONFIG = DATA / "config.json"
 _V = Path(__file__).with_name("VERSION")
 VERSION = _V.read_text().strip() if _V.exists() else "geliştirme"  # derlemede release.yml etiketi yazar
-STATE = {"chat": False, "live": None, "error": "", "running": False, "announce": "auto"}  # panelde gösterilen anlık durum
 
 # Yeni kurulumun ayarı: güvenli taraf (yazdırma modu açık, model kapalı, liste boş).
 DEFAULT = {
     "dry_run": True, "nick": "", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60,
-    "channel": "", "channels": [],
+    "channel": "", "channels": [], "running": [],
     "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [], "allowed": [], "decay_minutes": 30},
     "caps": {"streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "lütfen büyük harfle yazma."},
     "llm": {"enabled": False, "url": "http://localhost:11434", "model": "gemma4:e2b", "context_messages": 5,
@@ -51,7 +50,7 @@ DEFAULT = {
 SHAPE = {
     "dry_run": True, "nick": "", "exempt_badges": [""], "reset_seconds": 1,
     "channel": "",
-    "channels": [{"slug": "", "chatroom_id": 1, "broadcaster_user_id": 1}],
+    "channels": [{"slug": "", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": [""],
     "blacklist": {"strikes_before_timeout": 1, "timeout_minutes": 1, "words": [{"word": "", "match": "", "targeted": False, "action": "", "minutes": 1, "notify": False}], "allowed": [""], "decay_minutes": 1},
     "caps": {"streak": 1, "min_letters": 1, "timeout_minutes": 1, "warning": ""},
     "llm": {"enabled": False, "url": "", "model": "", "context_messages": 1,
@@ -105,6 +104,7 @@ def validate(cfg):
         raise ValueError(f"'{twice}' kanalı listede iki kez var; birini kaldır")
     if (slugs or cfg["channel"]) and cfg["channel"].lower() not in slugs:
         raise ValueError(f"Seçili kanal ('{cfg['channel']}') kanal listesinde yok")
+    cfg["running"] = [s for s in dict.fromkeys(r.lower() for r in cfg["running"]) if s in slugs]  # kaldırılan kanal düşer
     a = cfg["announcements"]
     if a["repeat_min_minutes"] > a["repeat_max_minutes"]:
         raise ValueError("Duyuru tekrar süresinde en az, en çoktan büyük olamaz")
@@ -119,6 +119,8 @@ def validate(cfg):
 
 def migrate(cfg):
     """Eski sürümün ayar dosyasını bugünkü biçime getirir: eksik bölümler varsayılanla dolar, kelimeler yeni alanları alır."""
+    if "running" not in cfg:  # eski sürümde yalnızca seçili kanal çalışırdı
+        cfg = {**cfg, "running": [cfg["channel"].lower()] if cfg.get("channel") else []}
     cfg = {**copy.deepcopy(DEFAULT), **cfg}
     cfg["caps"] = {**DEFAULT["caps"], **cfg["caps"]}  # eski dosyada "warning" yok
     cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages" yok
@@ -132,18 +134,180 @@ def migrate(cfg):
     return cfg
 
 
-CFG = validate(migrate(json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}))
+GLOBAL = ("nick", "channel", "channels", "running")  # bütün kanallarda ortak; geri kalan her ayar kanala özel; running: açılışta başlayan kanallar
+SETTINGS = tuple(k for k in DEFAULT if k not in GLOBAL)
+# Bu iş parçacığının çalıştığı kanal (küçük harfli adı). Kanal ayarı, durumu ve veritabanı buna göre seçilir.
+# Bilerek varsayılanı yok: bağlamı kurulmamış bir iş yanlış kanala ban atmasın, hata versin.
+CURRENT = contextvars.ContextVar("channel")
+ROOT = {"nick": "", "channel": "", "channels": [], "running": []}  # ortak ayarlar; channels öğelerinde kanal ayarı yok
+_SETTINGS = {}  # kanal adı -> kanal ayarı; "" henüz kanal eklenmemiş kurulumun ayarı
+_save_lock = threading.Lock()
+_old_format = False  # ayar dosyası tek ayarlı eski biçimdeyse ilk kayıtta yedeği alınır
 
 
-def save(cfg):
-    cfg = validate(cfg)
+def current():
+    try:
+        return CURRENT.get()
+    except LookupError:
+        raise RuntimeError("Kanal bağlamı kurulmadan kanal ayarı okunamaz") from None
+
+
+def selected():
+    """Panelde düzenlenen kanal."""
+    return ROOT["channel"].lower()
+
+
+def slugs():
+    return [c["slug"].lower() for c in ROOT["channels"]]
+
+
+class _Config(collections.abc.MutableMapping):
+    """Ortak anahtarlar ROOT'tan, diğerleri bağlamdaki kanalın ayarından gelir."""
+    def _where(self, key):
+        return ROOT if key in GLOBAL else _SETTINGS[current()]
+
+    def __getitem__(self, key):
+        return self._where(key)[key]
+
+    def __setitem__(self, key, value):
+        self._where(key)[key] = value
+
+    def __delitem__(self, key):
+        raise TypeError("ayar anahtarı silinemez")
+
+    def __iter__(self):
+        return iter(GLOBAL + SETTINGS)
+
+    def __len__(self):
+        return len(GLOBAL) + len(SETTINGS)
+
+    def copy(self):
+        return dict(self)
+
+
+class _State(collections.abc.MutableMapping):
+    """Panelde gösterilen anlık durum, kanal başına."""
+    def __init__(self):
+        self._by = {}
+
+    def _d(self):
+        return self._by.setdefault(current(), {"chat": False, "live": None, "error": "", "running": False, "announce": "auto"})
+
+    def __getitem__(self, key):
+        return self._d()[key]
+
+    def __setitem__(self, key, value):
+        self._d()[key] = value
+
+    def __delitem__(self, key):
+        raise TypeError("durum anahtarı silinemez")
+
+    def __iter__(self):
+        return iter(self._d())
+
+    def __len__(self):
+        return len(self._d())
+
+
+CFG, STATE = _Config(), _State()
+
+
+def _split(flat):
+    return {k: flat[k] for k in GLOBAL}, {k: flat[k] for k in SETTINGS}
+
+
+def load_flat(flat):
+    """Tek ayarlı (eski) biçimdeki ayarı yükler: her kanal aynı ayarın kopyasını alır. Diske yazmaz."""
+    root, settings = _split(validate(migrate(flat)))
+    ROOT.clear()
+    ROOT.update(root)
+    _SETTINGS.clear()
+    _SETTINGS[""] = settings
+    for c in ROOT["channels"]:
+        _SETTINGS[c["slug"].lower()] = copy.deepcopy(settings)
+
+
+def _load():
+    global _old_format
+    raw = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}
+    _old_format = any(k in raw for k in SETTINGS)
+    if not raw.get("channels"):
+        return load_flat(raw)
+    if _old_format:  # eski sürümde ayar yalnızca seçili kanalda çalışırdı: o kanala taşınır, diğerleri boş başlar
+        load_flat(raw)
+        empty = _split(validate(migrate({k: raw[k] for k in GLOBAL if k in raw})))[1]
+        for s in slugs():
+            if s != selected():
+                _SETTINGS[s] = copy.deepcopy(empty)
+        return
+    chans = [{k: v for k, v in c.items() if k != "settings"} for c in raw["channels"]]
+    load_flat({"nick": raw.get("nick", ""), "channel": raw.get("channel", ""), "channels": chans, "running": raw.get("running", [])})
+    for c in raw["channels"]:
+        flat = validate(migrate({**ROOT, **c.get("settings", {})}))
+        _SETTINGS[c["slug"].lower()] = _split(flat)[1]
+        if c["slug"].lower() == selected():
+            _SETTINGS[""] = copy.deepcopy(_SETTINGS[selected()])
+
+
+def _write():
+    if _old_format and CONFIG.exists() and not CONFIG.with_name("config.json.bak").exists():
+        shutil.copy(CONFIG, CONFIG.with_name("config.json.bak"))  # eski tek ayarlı dosyanın yedeği
+    data = {**ROOT, "channels": [{**c, "settings": _SETTINGS[c["slug"].lower()]} for c in ROOT["channels"]]}
     tmp = CONFIG.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, CONFIG)  # yarım yazılmış ayar dosyası kalmasın
-    for k, v in cfg.items():  # çalışan bot aynı sözlüğü okuyor; anahtar anahtar değiştir
-        CFG[k] = v
+
+
+def save(flat):
+    """Panelin düz ayarını kaydeder: ortak kısım herkese, kanal kısmı ayarın kendi 'channel' alanındaki kanala
+    (panel o kanalın ayarını göstermişti; bu arada başka sekmede kanal değişse de ayar yanlış kanala yazılmaz).
+    Seçili kanal ve çalışan kanallar sunucuda tutulur, gelen ayardaki eski kopyaları yok sayılır.
+    Yeni eklenen kanal güvenli varsayılanla başlar (yazdırma modu açık); ilk kanal kurulum ayarını alır."""
+    root, settings = _split(validate(flat))
+    with _save_lock:
+        owner, names = root["channel"].lower(), [c["slug"].lower() for c in root["channels"]]
+        root["running"] = [s for s in ROOT["running"] if s in names]
+        if ROOT["channel"].lower() in names:  # seçim yalnızca select() ile değişir
+            root["channel"] = ROOT["channel"]
+        per = {s: copy.deepcopy(settings) if s == owner else _SETTINGS.get(s) or _split(validate(migrate({**root})))[1]
+               for s in names}
+        per[""] = copy.deepcopy(settings) if not ROOT["channels"] else _SETTINGS[""]
+        old_root, old_settings = copy.deepcopy(ROOT), dict(_SETTINGS)
+        ROOT.clear()
+        ROOT.update(root)
+        _SETTINGS.clear()
+        _SETTINGS.update(per)
+        try:
+            _write()
+        except Exception:
+            ROOT.clear()
+            ROOT.update(old_root)
+            _SETTINGS.clear()
+            _SETTINGS.update(old_settings)
+            raise
+
+
+def set_running(on):
+    """Bağlamdaki kanalı başlatır ya da durdurur; uygulama yeniden açılınca da aynı durumda başlar."""
+    with _save_lock:
+        STATE["running"] = on
+        ROOT["running"] = [s for s in ROOT["running"] if s != current()] + ([current()] if on else [])
+        _write()
+
+
+def select(slug):
+    """Panelde düzenlenecek kanalı değiştirir."""
+    slug = slug.lower()
+    if slug not in slugs():
+        raise ValueError(f"'{slug}' kanalı listede yok")
+    with _save_lock:
+        ROOT["channel"] = next(c["slug"] for c in ROOT["channels"] if c["slug"].lower() == slug)
+        _write()
+
+
+_load()
 
 
 def channel():
-    """Seçili kanalın ayarı; henüz kanal eklenmediyse None."""
-    return next((c for c in CFG["channels"] if c["slug"].lower() == CFG["channel"].lower()), None)
+    """Bağlamdaki kanalın kaydı (slug, chatroom_id, broadcaster_user_id); henüz kanal eklenmediyse None."""
+    return next((c for c in ROOT["channels"] if c["slug"].lower() == current()), None)

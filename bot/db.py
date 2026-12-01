@@ -1,55 +1,87 @@
 """SQLite: gelen mesajlar, kalıcı sayaçlar ve kanıtlı ihlal/inceleme kaydı. Her kanalın kendi dosyası vardır."""
 import json, sqlite3, threading, time
 
-from . import CFG, DATA, channel
+from . import CFG, DATA, current
 
-_con = _path = None
+_cons = {}  # kanal adı -> (dosya yolu, bağlantı); her kanalın kendi dosyası vardır
+_forced = {}  # kanal adı -> testlerin verdiği yol
 _lock = threading.Lock()
+
+_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS messages(
+        id TEXT PRIMARY KEY, at REAL, user_id INTEGER, username TEXT, content TEXT, exempt INTEGER);
+    CREATE TABLE IF NOT EXISTS counters(
+        user_id INTEGER, rule TEXT, count INTEGER, at REAL, PRIMARY KEY(user_id, rule));
+    CREATE TABLE IF NOT EXISTS violations(
+        id INTEGER PRIMARY KEY, at REAL, user_id INTEGER, username TEXT, rule TEXT, count INTEGER,
+        action TEXT, detail TEXT, evidence TEXT, status TEXT, notes TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS examples(text TEXT PRIMARY KEY, label TEXT, note TEXT, at REAL);
+    CREATE TABLE IF NOT EXISTS status(user_id INTEGER PRIMARY KEY, state TEXT, until REAL);
+"""
+
+
+def _con():
+    """Bağlamdaki kanalın veritabanı. Yazdırma modu değişince o kanalın dosyası değişir (denemeler gerçek sayaçları kirletmesin)."""
+    slug = current()
+    path = _forced.get(slug) or str(DATA / f"bot-{slug or 'kurulum'}.db{'.test' if CFG['dry_run'] else ''}")
+    got = _cons.get(slug)
+    if got and got[0] == path:
+        return got[1]
+    if got:
+        got[1].close()
+    con = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    # shortcut: messages tablosu sınırsız büyür, dosya rahatsız edecek boyuta gelirse eski satırları silen bir temizlik ekle
+    con.executescript(_SCHEMA)
+    cols = [c["name"] for c in con.execute("PRAGMA table_info(messages)")]
+    if "deleted" not in cols:  # eski veritabanı
+        con.execute("ALTER TABLE messages ADD COLUMN deleted INTEGER DEFAULT 0")
+    if "identity" not in cols:
+        con.execute("ALTER TABLE messages ADD COLUMN identity TEXT")
+    if "at" not in [c["name"] for c in con.execute("PRAGMA table_info(counters)")]:  # eski veritabanı
+        con.execute("ALTER TABLE counters ADD COLUMN at REAL")
+        con.execute("UPDATE counters SET at=?", (time.time(),))
+    _cons[slug] = (path, con)
+    return con
 
 
 def init(path=None):
-    """Seçili kanalın veritabanını açar. Kanal ya da yazdırma modu değişince yeniden çağrılır."""
-    global _con, _path
-    # yazdırma modu denemeleri gerçek sayaçları kirletmesin diye ayrı dosyaya yazılır
-    path = path or DATA / f"bot-{(channel() or {'slug': 'kurulum'})['slug'].lower()}.db{'.test' if CFG['dry_run'] else ''}"
+    """Bağlamdaki kanalın veritabanını açar. path verilirse (testler) o dosya kullanılır; ':memory:' her seferinde sıfırdan açılır."""
     with _lock:
-        if path == _path and path != ":memory:":
-            return
-        if _con:
-            _con.close()
-        _con, _path = sqlite3.connect(path, check_same_thread=False, isolation_level=None), path
-        _con.row_factory = sqlite3.Row
-        # shortcut: messages tablosu sınırsız büyür, dosya rahatsız edecek boyuta gelirse eski satırları silen bir temizlik ekle
-        _con.executescript("""
-            CREATE TABLE IF NOT EXISTS messages(
-                id TEXT PRIMARY KEY, at REAL, user_id INTEGER, username TEXT, content TEXT, exempt INTEGER);
-            CREATE TABLE IF NOT EXISTS counters(
-                user_id INTEGER, rule TEXT, count INTEGER, at REAL, PRIMARY KEY(user_id, rule));
-            CREATE TABLE IF NOT EXISTS violations(
-                id INTEGER PRIMARY KEY, at REAL, user_id INTEGER, username TEXT, rule TEXT, count INTEGER,
-                action TEXT, detail TEXT, evidence TEXT, status TEXT, notes TEXT DEFAULT '');
-            CREATE TABLE IF NOT EXISTS examples(text TEXT PRIMARY KEY, label TEXT, note TEXT, at REAL);
-            CREATE TABLE IF NOT EXISTS status(user_id INTEGER PRIMARY KEY, state TEXT, until REAL);
-        """)
-        if "at" not in [c["name"] for c in _con.execute("PRAGMA table_info(counters)")]:  # eski veritabanı
-            _con.execute("ALTER TABLE counters ADD COLUMN at REAL")
-            _con.execute("UPDATE counters SET at=?", (time.time(),))
+        if path:
+            _forced[current()] = path
+            if path == ":memory:" and current() in _cons:
+                _cons.pop(current())[1].close()
+        _con()
 
 
 def _q(sql, *args):
     with _lock:
-        return _con.execute(sql, args).fetchall()
+        return _con().execute(sql, args).fetchall()
 
 
-def add_message(mid, user_id, username, content, exempt):
-    """False dönerse mesaj daha önce işlenmiştir."""
+def add_message(mid, user_id, username, content, exempt, identity=None):
+    """False dönerse mesaj daha önce işlenmiştir. identity: chat penceresi için renk ve rozetler (JSON)."""
     with _lock:
-        return _con.execute("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?)",
-                            (mid, time.time(), user_id, username, content, int(exempt))).rowcount == 1
+        return _con().execute("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, identity) VALUES(?,?,?,?,?,?,?)",
+                            (mid, time.time(), user_id, username, content, int(exempt), identity)).rowcount == 1
 
 
 def message_count(user_id):
     return _q("SELECT COUNT(*) c FROM messages WHERE user_id=?", user_id)[0]["c"]
+
+
+def mark_deleted(mid):
+    _q("UPDATE messages SET deleted=1 WHERE id=?", mid)
+
+
+def feed(after=0, n=150):
+    """Chat penceresi: 'after' sırasından sonraki mesajlar, eskiden yeniye; after 0 ise son n mesaj.
+    deleted_after: silinme bilgisi sonradan gelebilir, pencerenin bildiği son n mesajdan silinenlerin id'leri de döner."""
+    rows = _q("SELECT rowid seq, id, at, user_id, username, content, exempt, deleted, identity FROM messages WHERE rowid > ? ORDER BY rowid DESC LIMIT ?", after, n)
+    gone = _q("SELECT id FROM (SELECT id, deleted FROM messages ORDER BY rowid DESC LIMIT 300) WHERE deleted=1")
+    top = _q("SELECT COALESCE(MAX(rowid), 0) m FROM messages")[0]["m"]  # yazdırma modu değişince dosya değişir, sıra geri gidebilir
+    return {"messages": [dict(r) for r in rows[::-1]], "deleted": [r["id"] for r in gone], "max": top}
 
 
 def message(mid):

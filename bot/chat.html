@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kick-bot chat</title>
+<style>
+:root {
+  --bg: #0b0e0f; --panel: #14181a; --raised: #1b2023; --line: #262d31; --text: #e8ecee; --muted: #8b979d;
+  --accent: #53fc18; --danger: #ff5f5f; --warn: #ffb84d;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.top { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+.top .brand { font-weight: 700; font-size: 13px; } .top .brand span { color: var(--accent); }
+.top .grow { flex: 1; }
+.pick { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); user-select: none; cursor: pointer; font-size: 13px; }
+.pick.on { color: var(--text); border-color: var(--accent); }
+.pick input { display: none; }
+.pin { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 3px 10px; font-size: 13px; }
+.pin.on { border-color: var(--accent); color: var(--accent); }
+.cols { flex: 1; display: flex; min-height: 0; overflow-x: auto; }
+.col { flex: 1 1 0; min-width: 300px; display: flex; flex-direction: column; border-right: 1px solid var(--line); position: relative; }
+.col:last-child { border-right: 0; }
+.head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+.head .name { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.ok { background: var(--accent); } .dot.bad { background: var(--danger); }
+.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; white-space: nowrap; }
+.tag.live { color: var(--danger); border-color: var(--danger); } .tag.warn { color: var(--warn); border-color: var(--warn); }
+.list { flex: 1; overflow-y: auto; padding: 4px 0; }
+/* Kick'teki satır: solda hızlı aksiyonlar, rozetler, renkli ad, mesaj */
+.line { padding: 3px 10px; overflow-wrap: anywhere; }
+.line:hover { background: var(--raised); }
+.qa { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 6px; }
+.qa button { border: 0; background: none; padding: 2px; color: #9aa4a9; display: inline-flex; border-radius: 4px; position: relative; }
+.qa button:hover { color: var(--text); background: var(--line); }
+.qa button.sure { color: #000; background: var(--danger); }
+.qa svg { width: 16px; height: 16px; }
+.badges { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 5px; }
+.badges img, .badge { height: 18px; min-width: 18px; border-radius: 4px; }
+.badge { display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #000; padding: 0 3px; }
+.badge svg { width: 13px; height: 13px; }
+.u { font-weight: 700; cursor: pointer; border: 0; background: none; padding: 0; }
+.u:hover { text-decoration: underline; }
+.c img { height: 26px; vertical-align: middle; }
+.line.del .c { color: var(--muted); text-decoration: line-through; }
+.line.del .c::after { content: " (silindi)"; font-size: 11px; display: inline-block; }
+.menu { position: fixed; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.menu button { border: 0; background: none; text-align: left; padding: 4px 12px; border-radius: 5px; white-space: nowrap; }
+.menu button:hover { background: var(--raised); }
+.more { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); border: 1px solid var(--accent); background: var(--panel); color: var(--accent); border-radius: 99px; padding: 3px 12px; font-size: 12px; }
+.send { flex: none; display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); position: relative; }
+.send > span { display: flex; }
+.send input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; outline: none; }
+.send input:focus { border-color: var(--accent); }
+.send button { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 0 10px; }
+.send button.go { background: var(--accent); color: #062100; border-color: var(--accent); font-weight: 700; }
+.epanel { position: absolute; bottom: calc(100% + 4px); left: 8px; right: 8px; max-height: 300px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; z-index: 20; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.epanel input { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; margin-bottom: 6px; }
+.epanel h3 { font-size: 11px; color: var(--muted); margin: 8px 0 4px; text-transform: uppercase; }
+.epanel button { border: 0; background: none; padding: 2px; border-radius: 5px; }
+.epanel button:hover { background: var(--raised); }
+.epanel img { height: 28px; }
+.empty { color: var(--muted); padding: 30px; text-align: center; margin: auto; }
+.away { margin: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 10; box-shadow: -8px 0 24px rgba(0,0,0,.4); }
+.drawer .dh { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.drawer .dh b { font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.drawer .dh .x { border: 0; background: none; font-size: 18px; color: var(--muted); }
+.drawer .da { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.drawer .da button { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 3px 10px; }
+.drawer .da button.ban { color: var(--danger); } .drawer .da button.ban.sure { background: var(--danger); color: #000; }
+.drawer .db { overflow-y: auto; padding: 4px 12px 12px; flex: 1; }
+.drawer h4 { margin: 12px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.ev { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ev .m { color: var(--muted); font-size: 12px; }
+.ev img { height: 22px; vertical-align: middle; }
+.act { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); margin-right: 6px; }
+.act.ban { color: var(--danger); border-color: var(--danger); } .act.timeout { color: var(--warn); border-color: var(--warn); }
+.toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 7px 14px; border-radius: 8px; z-index: 40; }
+.toast.err { border-left-color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="top" id="top"></div>
+<div class="cols" id="cols"></div>
+<script>
+"use strict";
+// Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
+const MAX = 200;  // sütun başına tutulan mesaj: uzun yayında sayfa ağırlaşmasın
+const IN_PIP = new URLSearchParams(location.search).has("pip");  // üstte tutulan pencerenin içindeyiz
+const ACTIONS = { delete: "mesaj silindi", timeout: "timeout", ban: "ban", inceleme: "inceleme", sil: "model sildi", serbest: "serbest" };
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "checked") e.checked = v;
+    else if (k === "value") e.value = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+// Sabit ikonlar (kendi yazdığımız SVG yolları; chat içeriği asla buraya girmez).
+const SVG = {
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+  timeout: "M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9",
+  ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
+  wrench: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z",
+  gem: "M6 3h12l3 6-9 12L3 9zM3 9h18M9 3l3 18M15 3l-3 18",
+  check: "M5 12l5 5 9-10",
+  gift: "M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-2-4-6-3-5 0M12 7c2-4 6-3 5 0",
+  crown: "M3 18h18M4 16l2-9 5 5 1-7 1 7 5-5 2 9z",
+  star: "M12 3l2.6 6 6.4.6-4.8 4.3 1.4 6.3L12 17l-5.6 3.2 1.4-6.3L3 9.6 9.4 9z",
+  bot: "M7 8h10v10H7zM12 4v4M9.5 12h.01M14.5 12h.01M4 12v3M20 12v3",
+  cam: "M3 7h12v10H3zM15 10l6-3v10l-6-3",
+};
+const icon = (name, fill) => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", fill ? "currentColor" : "none");
+  s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", SVG[name]); s.append(p);
+  return s;
+};
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+  return j;
+}
+function toast(text, err) {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = h("div", { class: "toast" + (err ? " err" : "") }, text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), err ? 6000 : 2500);
+}
+const when = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+// Kick rengi yoksa her kullanıcıya sabit bir renk.
+const color = (name, idt) => /^#[0-9a-f]{3,8}$/i.test(idt?.color || "") ? idt.color : `hsl(${[...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 65%)`;
+const emoteImg = (id, name) => h("img", { src: `https://files.kick.com/emotes/${id}/fullsize`, alt: name, title: name, loading: "lazy" });
+const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+  const m = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
+  return m ? emoteImg(m[1], m[2]) : t;
+});
+
+// ---- rozetler: Kick'in gönderdiği rozet türleri ve seçili global rozet resimleri
+const BADGE = {
+  broadcaster: ["cam", "#ff4d4d", "Yayıncı"], moderator: ["wrench", "#00c853", "Moderatör"], vip: ["gem", "#ff3fae", "VIP"],
+  og: ["star", "#21c6ff", "OG"], founder: ["crown", "#ffc928", "Kurucu"], verified: ["check", "#53fc18", "Onaylı kanal"],
+  sub_gifter: ["gift", "#b57bff", "Abonelik hediye eden"], bot: ["bot", "#9aa4a9", "Bot"], staff: ["check", "#53fc18", "Kick ekibi"],
+};
+const subBadges = {};  // kanal -> [{months, src}]
+function badgesEl(ch, idt) {
+  if (!idt) return null;
+  const out = (idt.images || []).map(b => h("img", { src: b.src, alt: b.name, title: b.name === "level" ? "Seviye" : b.name }));
+  for (const b of idt.badges || []) {
+    if (b.type === "subscriber") {
+      const img = (subBadges[ch] || []).filter(s => s.months <= (b.count || 1)).pop();
+      out.push(img ? h("img", { src: img.src, title: `Abone · ${b.count} ay` })
+        : h("span", { class: "badge", style: "background:#53fc18", title: `Abone · ${b.count} ay` }, b.count || "A"));
+    } else if (BADGE[b.type]) {
+      const [ic, bg, title] = BADGE[b.type];
+      out.push(h("span", { class: "badge", style: `background:${bg}`, title: title + (b.count ? ` · ${b.count}` : "") }, icon(ic)));
+    }
+  }
+  return out.length ? h("span", { class: "badges" }, out) : null;
+}
+
+let channels = [], cols = {};  // kanal adı -> sütun
+let shown = null;
+try { shown = JSON.parse(localStorage.getItem("chat.shown")); } catch (e) {}
+const isShown = slug => !shown || shown.includes(slug);
+
+async function act(ch, body, done) {
+  try {
+    const r = await api("/api/chat", { ch, ...body });
+    toast(r.dry ? `${ch}: yazdırma modu açık, uygulanmadı (kaydedildi)` : done);
+    return true;
+  } catch (e) { toast(e.message, true); return false; }
+}
+// Ban iki adımlı: ilk tıklama işaretler, 3 sn içinde ikinci tıklama banlar. (Üstte tutulan pencerede onay kutusu açılmayabilir.)
+function sure(btn, run, label) {
+  if (btn.classList.contains("sure")) { btn.classList.remove("sure"); if (label) btn.textContent = label; return run(); }
+  btn.classList.add("sure"); if (label) btn.textContent = "Emin misin?";
+  setTimeout(() => { btn.classList.remove("sure"); if (label) btn.textContent = label; }, 3000);
+}
+function menu(at, items) {
+  document.querySelectorAll(".menu").forEach(m => m.remove());
+  const r = at.getBoundingClientRect();
+  const m = h("div", { class: "menu", style: `left:${Math.min(r.left, innerWidth - 140)}px;top:${Math.min(r.bottom + 2, innerHeight - 170)}px` },
+    items.map(([label, run]) => h("button", { onclick: () => { m.remove(); run(); } }, label)));
+  document.body.append(m);
+  setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
+}
+const TIMEOUTS = [["1 dakika", 1], ["10 dakika", 10], ["1 saat", 60], ["1 gün", 1440], ["1 hafta", 10080]];
+
+function lineEl(ch, m) {
+  let idt = null;
+  try { idt = m.identity ? JSON.parse(m.identity) : null; } catch (e) {}
+  const to = h("button", { title: "Timeout", onclick: e => menu(e.currentTarget, TIMEOUTS.map(([l, min]) => [l, () => act(ch, { action: "timeout", user_id: m.user_id, minutes: min }, `${m.username}: ${l} timeout`)])) }, icon("timeout"));
+  const ban = h("button", { title: "Kalıcı ban (onay için iki kez tıkla)", onclick: () => sure(ban, () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)) }, icon("ban"));
+  return h("div", { class: "line" + (m.deleted ? " del" : ""), "data-id": m.id, title: clock(m.at) },
+    h("span", { class: "qa" },
+      h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban),
+    badgesEl(ch, idt),
+    h("button", { class: "u", style: `color:${color(m.username, idt)}`, onclick: () => openUser(ch, m.user_id, m.username, idt) }, m.username),
+    ": ", h("span", { class: "c" }, content(m.content)));
+}
+
+// ---- emote seçici (kanalın kendi emoteleri)
+const emotes = {};  // kanal -> grup listesi (promise)
+function picker(ch, onPick) {
+  let panel = null;
+  const wrap = h("span");
+  const close = e => { if (panel && !panel.contains(e.target) && !wrap.contains(e.target)) { panel.remove(); panel = null; document.removeEventListener("mousedown", close); } };
+  const open = async () => {
+    if (panel) return close({ target: document.body });
+    emotes[ch] ??= api("/api/emotes?ch=" + encodeURIComponent(ch)).catch(e => { delete emotes[ch]; toast("Emoteler alınamadı: " + e.message, true); return null; });
+    const groups = await emotes[ch];
+    if (!groups) return;
+    const list = h("div");
+    const search = h("input", { placeholder: "Emote ara", oninput: () => fill(search.value.toLowerCase()) });
+    const fill = q => list.replaceChildren(...groups.flatMap(g => {
+      const hits = g.emotes.filter(e => e.name.toLowerCase().includes(q));
+      return hits.length ? [h("h3", null, g.name), h("div", null, hits.map(e => h("button", { type: "button", title: e.name, onclick: () => onPick(e.name) }, emoteImg(e.id, e.name))))] : [];
+    }));
+    fill("");
+    panel = h("div", { class: "epanel" }, search, list);
+    wrap.closest(".send").append(panel);
+    search.focus();
+    document.addEventListener("mousedown", close);
+  };
+  wrap.append(h("button", { type: "button", title: "Emote", onclick: open }, "☺"));
+  return wrap;
+}
+function composer(ch) {
+  const input = h("input", { maxlength: 500, placeholder: `${ch} chatine yaz…`, onkeydown: e => { if (e.key === "Enter" && !e.isComposing) send(); } });
+  const send = async () => {
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    if (await act(ch, { action: "send", text }, "Gönderildi")) input.value = "";
+    input.disabled = false; input.focus();
+  };
+  return h("div", { class: "send" }, input,
+    picker(ch, name => { const at = input.selectionStart ?? input.value.length, before = input.value.slice(0, at);
+      input.setRangeText((before && !/\s$/.test(before) ? " " : "") + name + " ", at, input.selectionEnd ?? at, "end"); input.focus(); }),
+    h("button", { class: "go", title: "Gönder (Enter)", onclick: send }, "Gönder"));
+}
+
+function column(c) {
+  const slug = c.slug.toLowerCase();
+  const list = h("div", { class: "list" }, h("div", { class: "empty" }, "Mesaj bekleniyor…"));
+  const more = h("button", { class: "more", hidden: true, onclick: () => { list.scrollTop = list.scrollHeight; more.hidden = true; } }, "Yeni mesajlar ↓");
+  const head = h("div", { class: "head" });
+  const col = { el: h("div", { class: "col" }, head, list, more, composer(c.slug)), head, list, more, after: 0, hover: false };
+  // Fare mesajların üstündeyken kaydırma durur: tıklamak üzere olduğun mesaj yerinden kaçmasın.
+  list.addEventListener("mouseenter", () => col.hover = true);
+  list.addEventListener("mouseleave", () => { col.hover = false; if (!more.hidden) { list.scrollTop = list.scrollHeight; more.hidden = true; } });
+  list.addEventListener("scroll", () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 30) more.hidden = true; });
+  api("/api/badges?ch=" + encodeURIComponent(slug)).then(b => { subBadges[slug] = b; }).catch(() => {});
+  return col;
+}
+
+function drawHead(c) {
+  const col = cols[c.slug.toLowerCase()];
+  col.head.replaceChildren(...[
+    h("span", { class: "dot " + (c.chat ? "ok" : "bad"), title: c.chat ? "Chat bağlı" : "Chat bağlı değil" }),
+    h("span", { class: "name" }, c.slug),
+    c.live && h("span", { class: "tag live" }, "CANLI"),
+    h("span", { class: "tag" + (c.running ? "" : " warn"), title: c.running ? "Moderasyon çalışıyor" : "Moderasyon durdurulmuş; mesajlar yine görünür" }, c.running ? "bot açık" : "bot kapalı"),
+    c.dry_run && h("span", { class: "tag warn", title: "Bu kanalda aksiyonlar uygulanmaz, yalnızca kaydedilir" }, "yazdırma")].filter(Boolean));
+}
+
+// ---- daima üstte: tarayıcının pencere içinde pencere özelliği (Chrome, Edge, Brave). Diğer uygulamaların da üstünde kalır.
+let pipWin = null;
+async function pin() {
+  if (IN_PIP) { try { window.top.close(); } catch (e) {} return; }
+  if (pipWin) return pipWin.close();
+  if (!window.documentPictureInPicture) return toast("Bu tarayıcı 'pencere içinde pencere' desteklemiyor. Chrome, Edge ya da Brave kullan.", true);
+  try {
+    pipWin = await documentPictureInPicture.requestWindow({ width: innerWidth, height: innerHeight });
+  } catch (e) { return toast("Üstte tutulamadı: " + e.message, true); }
+  pipWin.document.title = "kick-bot chat";
+  pipWin.document.body.style.cssText = "margin:0;background:#0b0e0f;overflow:hidden";
+  const f = pipWin.document.createElement("iframe");
+  f.src = location.origin + "/chat?pip=1";
+  f.style.cssText = "border:0;width:100vw;height:100vh;display:block";
+  pipWin.document.body.append(f);
+  // Üstteki pencere açıkken burası boş kalır (iki kopya aynı anda veri çekmesin); kapanınca geri gelir.
+  $("cols").replaceChildren(h("div", { class: "away" }, "Chat üstte tutulan pencerede açık.", h("button", { class: "pin", onclick: () => pipWin && pipWin.close() }, "Buraya geri al")));
+  stopped = true;
+  pipWin.addEventListener("pagehide", () => { pipWin = null; stopped = false; layout(); drawTop(); });
+  drawTop();
+}
+
+function drawTop() {
+  $("top").replaceChildren(h("span", { class: "brand" }, "kick", h("span", null, "-bot"), " chat"),
+    ...channels.map(c => {
+      const s = c.slug.toLowerCase();
+      return h("label", { class: "pick" + (isShown(s) ? " on" : "") },
+        h("input", { type: "checkbox", checked: isShown(s), onchange: e => {
+          shown = channels.map(x => x.slug.toLowerCase()).filter(x => x === s ? e.target.checked : isShown(x));
+          try { localStorage.setItem("chat.shown", JSON.stringify(shown)); } catch (e) {}
+          layout();
+        } }), c.slug);
+    }),
+    h("span", { class: "grow" }),
+    h("button", { class: "pin" + (IN_PIP || pipWin ? " on" : ""), title: IN_PIP || pipWin ? "Normal pencereye dön" : "Bu pencere, başka uygulamaya geçsen de en üstte kalsın",
+      onclick: pin }, IN_PIP || pipWin ? "📌 Üstte (bırak)" : "📌 Daima üstte tut"));
+}
+
+function layout() {
+  drawTop();
+  if (stopped) return;
+  const vis = channels.filter(c => isShown(c.slug.toLowerCase()));
+  for (const c of vis) {
+    cols[c.slug.toLowerCase()] ??= column(c);
+    drawHead(c);
+  }
+  $("cols").replaceChildren(...(vis.length ? vis.map(c => cols[c.slug.toLowerCase()].el) : [h("div", { class: "empty" }, channels.length ? "Yukarıdan en az bir kanal seç." : "Panelde kanal ekli değil.")]));
+  vis.forEach(c => { const l = cols[c.slug.toLowerCase()].list; l.scrollTop = l.scrollHeight; });
+}
+
+async function pull(slug) {
+  const col = cols[slug];
+  let r = await api(`/api/feed?ch=${encodeURIComponent(slug)}&after=${col.after}`);
+  if (r.max < col.after) {  // kanalın defteri değişti (yazdırma modu): baştan yükle
+    col.after = 0;
+    col.list.replaceChildren(h("div", { class: "empty" }, "Mesaj bekleniyor…"));
+    r = await api(`/api/feed?ch=${encodeURIComponent(slug)}&after=0`);
+  }
+  const gone = new Set(r.deleted);
+  col.list.querySelectorAll(".line:not(.del)").forEach(l => { if (gone.has(l.dataset.id)) l.classList.add("del"); });
+  if (!r.messages.length) return;
+  const atBottom = col.list.scrollHeight - col.list.scrollTop - col.list.clientHeight < 30;
+  if (!col.after) col.list.replaceChildren();
+  col.list.append(...r.messages.map(m => lineEl(slug, m)));
+  col.after = r.messages[r.messages.length - 1].seq;
+  if (!col.hover) while (col.list.children.length > MAX) col.list.firstChild.remove();
+  if (atBottom && !col.hover) col.list.scrollTop = col.list.scrollHeight;
+  else col.more.hidden = false;
+}
+
+async function openUser(ch, id, name, idt) {
+  document.querySelectorAll(".drawer").forEach(d => d.remove());
+  const body = h("div", { class: "db" }, h("p", { class: "ev m" }, "Yükleniyor…"));
+  const banBtn = h("button", { class: "ban", onclick: () => sure(banBtn, () => act(ch, { action: "ban", user_id: id }, `${name} banlandı`), "Ban") }, "Ban");
+  const drawer = h("div", { class: "drawer" },
+    h("div", { class: "dh" }, badgesEl(ch.toLowerCase(), idt), h("b", { style: `color:${color(name, idt)}` }, name), h("span", { class: "tag" }, ch),
+      h("button", { class: "x", title: "Kapat (Esc)", onclick: () => drawer.remove() }, "×")),
+    h("div", { class: "da" },
+      ...TIMEOUTS.slice(1, 4).map(([l, min]) => h("button", { onclick: () => act(ch, { action: "timeout", user_id: id, minutes: min }, `${name}: ${l} timeout`) }, l)),
+      banBtn,
+      h("button", { onclick: () => act(ch, { action: "unban", user_id: id }, `${name}: ceza kaldırıldı`) }, "Cezayı kaldır")),
+    body);
+  document.body.append(drawer);
+  try {
+    const r = await api(`/api/user?ch=${encodeURIComponent(ch)}&id=${id}`);
+    body.replaceChildren(...[
+      h("h4", null, `Olaylar (${r.violations.length})`),
+      r.violations.length ? r.violations.map(v => h("div", { class: "ev" },
+        h("div", null, h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action), h("span", { class: "m" }, [RULES[v.rule] || v.rule, v.detail, when(v.at)].filter(Boolean).join(" · "))),
+        v.evidence.filter(m => m.user_id === v.user_id).map(m => h("div", null, content(m.content)))))
+        : h("p", { class: "m" }, "Olay yok."),
+      h("h4", null, `Mesajlar (${r.messages.length})`),
+      ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + "  "), content(m.content)))].flat());
+  } catch (e) { body.replaceChildren(h("p", { class: "m" }, e.message)); }
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".drawer, .menu").forEach(d => d.remove()); });
+
+async function refreshChannels() {
+  try {
+    const next = await api("/api/channels");
+    const changed = JSON.stringify(next.map(c => c.slug)) !== JSON.stringify(channels.map(c => c.slug));
+    channels = next;
+    if (changed) layout(); else { drawTop(); if (!stopped) channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).forEach(drawHead); }
+  } catch (e) {}
+}
+let busy = false, stopped = false;
+async function tick() {
+  if (busy || stopped) return;
+  busy = true;
+  try { await Promise.all(channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).map(c => pull(c.slug.toLowerCase()))); }
+  catch (e) {}
+  busy = false;
+}
+(async () => {
+  await refreshChannels();
+  layout();
+  await tick();
+  setInterval(tick, 1000);
+  setInterval(refreshChannels, 5000);
+})();
+</script>
+</body>
+</html>

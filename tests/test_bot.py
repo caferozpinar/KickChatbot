@@ -1,16 +1,19 @@
 import copy
 import json
+import pathlib
+import tempfile
 import threading
 import unittest
 from unittest import mock
 
-from bot import CFG, DEFAULT, STATE, migrate, announcer, db, kick, listener, llm, moderation, panel, rules, validate
+import bot
+from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, db, kick, listener, llm, moderation, panel, rules, validate
 
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
 TEST_CFG = {
     "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60,
-    "channel": "test", "channels": [{"slug": "test", "chatroom_id": 1, "broadcaster_user_id": 1}],
+    "channel": "test", "channels": [{"slug": "test", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": ["test"],
     "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "decay_minutes": 30, "allowed": ["ooc"], "words": [
         {"word": "yarrak", "match": "variants", "targeted": False, "action": "standard", "minutes": 0, "notify": True},
         {"word": "amk", "match": "variants", "targeted": True, "action": "standard", "minutes": 0, "notify": False}]},
@@ -128,6 +131,12 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.similarity("ben geldim", "sen gittin"), 0)
         self.assertLess(rules.similarity("bu haritada gizli sandık nerede bulunuyor bilen var mı", "bu bölgedeki saklı kutu nerede yer alıyor fikri olan var mı"), 45)
 
+    def test_room_of(self):
+        rooms = {11: "a", 22: "b"}
+        self.assertEqual(listener._room_of({"push": {"channel": "chatrooms.22.v2", "pub": {}}}, rooms), "b")
+        self.assertIsNone(listener._room_of({"push": {"pub": {}}}, rooms))               # iki odada ad yoksa tahmin edilmez
+        self.assertEqual(listener._room_of({"push": {"pub": {}}}, {11: "a"}), "a")       # tek odada o oda
+
     def test_pick(self):
         self.assertIsNone(announcer.pick([90, 95], 100, 20, 40))       # hepsi çok yeni
         self.assertEqual(announcer.pick([90, 75], 100, 20, 40), 1)     # yalnızca biri min'i geçti
@@ -163,13 +172,26 @@ class Rules(unittest.TestCase):
             validate(cfg)
 
 
+def use_test_config(test, cfg=TEST_CFG):
+    """Gerçek config.json'dan bağımsız ayar; diske yazılmaz. Bağlam 'test' kanalına kurulur, kanal çalışır durumda."""
+    snap = copy.deepcopy(bot.ROOT), copy.deepcopy(bot._SETTINGS)
+    def restore():
+        bot.ROOT.clear(); bot.ROOT.update(snap[0]); bot._SETTINGS.clear(); bot._SETTINGS.update(snap[1])
+    test.addCleanup(restore)
+    patch = mock.patch.object(bot, "CONFIG", pathlib.Path(tempfile.mkdtemp()) / "config.json")  # kayıt gerçek dosyaya gitmesin
+    patch.start()
+    test.addCleanup(patch.stop)
+    bot.load_flat(copy.deepcopy(cfg))
+    CURRENT.set("test")
+    STATE["running"] = True
+    test.addCleanup(STATE.update, running=False)
+
+
 @mock.patch.object(moderation, "kick")
 @mock.patch.object(moderation, "llm")
 class Handle(unittest.TestCase):
     def setUp(self):
-        cfg = mock.patch.dict(CFG, copy.deepcopy(TEST_CFG), clear=True)  # gerçek config.json'dan bağımsız
-        cfg.start()
-        self.addCleanup(cfg.stop)
+        use_test_config(self)
         db.init(":memory:")
 
     def test_blacklist_escalation(self, llm, kick):
@@ -244,7 +266,7 @@ class Handle(unittest.TestCase):
         for i in range(4):
             moderation.mod_event({"_event": "deleted", "message": {"id": f"x{i}"}})
         self.assertEqual((kick.timeout.call_count, kick.ban.call_count), (1, 1))  # 3. ihlalde timeout, 4.'de ban
-        kick.MINE = {("msg", "z")}
+        kick.MINE = {("test", "msg", "z")}
         moderation.handle(event("selam", uid=8, mid="z"))
         moderation.mod_event({"_event": "deleted", "message": {"id": "z"}})   # botun kendi silmesi sayılmaz
         moderation.mod_event({"_event": "deleted", "message": {"id": "yok"}})  # tanımadığımız mesaj
@@ -286,6 +308,114 @@ class Handle(unittest.TestCase):
         first = db.log_page()
         self.assertEqual((len(first), len(db.log_page(first[-1]["id"]))), (100, 50))  # sayfalı, sınır yok
         self.assertEqual(len(db.log_page(name="_")), 75)  # '_' joker değil, harfiyen aranır
+
+    def test_channels_isolated(self, llm, kick):
+        two = copy.deepcopy(TEST_CFG)
+        two["channels"].append({"slug": "b", "chatroom_id": 2, "broadcaster_user_id": 2})
+        bot.load_flat(two)
+        CFG["blacklist"]["words"] = [{"word": "elma", "match": "variants", "targeted": False, "action": "ban", "minutes": 0, "notify": False}]
+        CFG["llm"]["model"] = "test-model"
+        seen = []
+        kick.ban.side_effect = lambda uid, why: seen.append(("ban", bot.current(), uid))
+        done = threading.Event()
+        llm.targeted.side_effect = lambda *a: (seen.append(("llm", bot.current(), CFG["llm"]["model"])), done.set())
+        CURRENT.set("b")
+        db.init(":memory:")
+        STATE["running"] = True
+        self.addCleanup(lambda: (CURRENT.set("b"), STATE.update(running=False)))
+        moderation.handle(event("elma", uid=50))          # b kanalında elma serbest
+        moderation.handle(event("sen amk", uid=51))       # b'nin ayarı (TEST_CFG kopyası): hedefli kelime -> model
+        self.assertTrue(done.wait(2))
+        CURRENT.set("test")
+        moderation.handle(event("elma", uid=52))          # test kanalında yasak
+        self.assertEqual(seen, [("llm", "b", "m"), ("ban", "test", 52)])
+        self.assertEqual([v["user_id"] for v in db.violations(9)], [52])  # kayıt da kendi kanalının defterinde
+
+    def test_chat_window(self, llm, kick):
+        moderation.handle(event("merhaba", uid=60, mid="w1"))
+        moderation.handle(event("ikinci", uid=61, mid="w2"))
+        first = panel.feed({"ch": ["TEST"]})["messages"]
+        self.assertEqual([m["content"] for m in first], ["merhaba", "ikinci"])
+        self.assertEqual(panel.feed({"ch": ["test"], "after": [str(first[0]["seq"])]})["messages"][0]["id"], "w2")
+        STATE["running"] = False                                     # durdurulmuş kanalda da silinen işaretlenir
+        moderation.mod_event({"_event": "deleted", "message": {"id": "w1"}})
+        self.assertEqual(panel.feed({"ch": ["test"]})["deleted"], ["w1"])
+        self.assertEqual(panel.chat_action({"ch": "test", "action": "delete", "message_id": "w2"}), {"dry": True})
+        self.assertEqual(panel.chat_action({"ch": "test", "action": "timeout", "user_id": 61, "minutes": 10}), {"dry": True})
+        for bad in ({"ch": "yok", "action": "delete", "message_id": "w2"},         # listede olmayan kanal
+                    {"ch": "test", "action": "delete", "message_id": "baska"},     # bu kanalda olmayan mesaj
+                    {"ch": "test", "action": "ban", "user_id": 999},               # bu kanalda yazmamış kullanıcı
+                    {"ch": "test", "action": "timeout", "user_id": 61, "minutes": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                panel.chat_action(bad)
+        self.assertEqual([v["detail"] for v in db.violations(2)], ["10 dk, chat penceresi", "chat penceresi"])
+
+    def test_chat_identity_and_send(self, llm, kick):
+        ev = event("selam", uid=80, mid="i1")
+        ev["sender"]["identity"] = {"color": "#E9113C", "badges": [{"type": "subscriber", "text": "Subscriber", "count": 10}],
+                                    "badges_v2": [{"name": "level", "image_url": "https://ext.cdn.kick.com/x.png", "selected": True, "sort_order": 1},
+                                                  {"name": "gizli", "image_url": "https://ext.cdn.kick.com/y.png", "selected": False},
+                                                  {"name": "kotu", "image_url": "javascript:alert(1)", "selected": True}]}
+        moderation.handle(ev)
+        idt = json.loads(panel.feed({"ch": ["test"]})["messages"][-1]["identity"])
+        self.assertEqual(idt, {"color": "#E9113C", "badges": [{"type": "subscriber", "count": 10}],
+                               "images": [{"name": "level", "src": "https://ext.cdn.kick.com/x.png"}]})  # seçili ve https olanlar
+        self.assertEqual(panel.chat_action({"ch": "test", "action": "send", "text": " merhaba "}), {"dry": True})
+        for bad in ("", "   ", "x" * 501):
+            with self.assertRaises(ValueError):
+                panel.chat_action({"ch": "test", "action": "send", "text": bad})
+
+    def test_config_file(self, llm, kick):
+        tmp = pathlib.Path(tempfile.mkdtemp()) / "config.json"
+        old = copy.deepcopy(TEST_CFG)
+        old["channels"].append({"slug": "B", "chatroom_id": 2, "broadcaster_user_id": 2})
+        del old["running"]                                        # eski sürümde yoktu
+        tmp.write_text(json.dumps(old), encoding="utf-8")
+        with mock.patch.object(bot, "CONFIG", tmp):
+            bot._load()                                           # eski biçim: ayar seçili kanala taşınır, diğeri boş başlar
+            self.assertEqual(len(bot._SETTINGS["test"]["blacklist"]["words"]), 2)
+            self.assertEqual((bot._SETTINGS["b"]["blacklist"]["words"], bot._SETTINGS["b"]["dry_run"]), ([], True))
+            self.assertEqual(bot.ROOT["running"], ["test"])          # güncellemeden sonra yalnızca eskiden çalışan kanal başlar
+            CURRENT.set("b")
+            flat = dict(CFG)
+            flat["channel"] = "B"                                 # panel b'nin ayarını göstermişti
+            flat["caps"]["streak"] = 9
+            flat["channels"].append({"slug": "yeni", "chatroom_id": 0, "broadcaster_user_id": 3})
+            bot.save(flat)                                        # yalnızca b değişir, yeni kanal güvenli varsayılanla başlar
+            self.assertTrue(tmp.with_name("config.json.bak").exists())
+            self.assertEqual(bot.selected(), "test")               # seçim kayıtla değişmez
+            bot.select("YENI")
+            bot._load()                                           # diskten yeni biçimle geri okunur
+            self.assertEqual((bot._SETTINGS["b"]["caps"]["streak"], bot._SETTINGS["test"]["caps"]["streak"]), (9, 5))
+            self.assertTrue(bot._SETTINGS["yeni"]["dry_run"])
+            self.assertEqual(bot._SETTINGS["yeni"]["blacklist"]["words"], [])
+            self.assertEqual(bot.selected(), "yeni")
+            with self.assertRaises(ValueError):
+                bot.select("yok")
+
+    def test_save_keeps_server_fields(self, llm, kick):
+        two = copy.deepcopy(TEST_CFG)
+        two["channels"].append({"slug": "b", "chatroom_id": 2, "broadcaster_user_id": 2})
+        bot.load_flat(two)
+        stale = dict(CFG)                                         # panel bu ayarı yükledi, sonra başka şeyler oldu:
+        bot.set_running(False)                                    # aynı sekmede Durdur'a basıldı
+        bot.select("b")                                           # başka sekmede b seçildi
+        stale = copy.deepcopy(stale)
+        stale["blacklist"]["words"] = []
+        CURRENT.set("b")
+        bot.save(stale)                                           # eski sekme kaydetti
+        self.assertEqual(bot.ROOT["running"], [])                 # Durdur geri alınmadı
+        self.assertEqual(bot.selected(), "b")                     # seçim geri alınmadı
+        self.assertEqual(bot._SETTINGS["test"]["blacklist"]["words"], [])  # ayar gösterildiği kanala yazıldı
+        self.assertEqual(len(bot._SETTINGS["b"]["blacklist"]["words"]), 2)  # b'ye dokunulmadı
+
+    def test_feed_resets_on_new_book(self, llm, kick):
+        for i in range(3):
+            moderation.handle(event(f"mesaj {i}", uid=70))
+        after = panel.feed({"ch": ["test"]})["messages"][-1]["seq"]
+        db.init(":memory:")                                       # yazdırma modu değişti: başka defter
+        moderation.handle(event("yeni defter", uid=70))
+        self.assertLess(panel.feed({"ch": ["test"], "after": [str(after)]})["max"], after)
 
     def test_migrate(self, llm, kick):
         old = {"blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [

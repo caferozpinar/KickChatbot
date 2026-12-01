@@ -1,7 +1,7 @@
 """kick-bot [run | log | listen]"""
 import json, os, sys, threading, time, traceback, webbrowser
 
-from . import CFG, DATA, STATE, VERSION, channel, db, kick
+from . import CURRENT, DATA, ROOT, STATE, VERSION, channel, db, kick, selected, slugs
 
 
 def open_panel(url):
@@ -12,16 +12,19 @@ def open_panel(url):
     webbrowser.open(url)
 
 
-def room():
-    """Dinlenecek chat odası; bot durdurulmuşsa ya da kanal bağlanmamışsa 0."""
-    ch = channel()
-    return ch["chatroom_id"] if STATE["running"] and ch else 0
+def rooms():
+    """Dinlenecek chat odaları: chat odası bağlı bütün kanallar ({chatroom_id: kanal}). Durdurulmuş kanal da dinlenir,
+    mesajları chat penceresi için kaydedilir ama moderasyon uygulanmaz."""
+    return {c["chatroom_id"]: c["slug"].lower() for c in ROOT["channels"] if c["chatroom_id"]}
 
 
 def chat_loop():
     from . import listener, moderation
-    for m in listener.messages(room):
+    for slug, m in listener.messages(rooms):
+        CURRENT.set(slug)
         try:
+            if channel() is None:  # kanal az önce listeden kaldırıldı
+                continue
             if "_event" in m:
                 moderation.mod_event(m)
             else:
@@ -33,16 +36,15 @@ def chat_loop():
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
-    if cmd == "log":
-        db.init()
+    CURRENT.set(selected())
+    if cmd == "log":  # panelde seçili kanalın kayıtları
         for v in db.violations(50)[::-1]:
             print(time.strftime("%d.%m %H:%M", time.localtime(v["at"])), v["username"], v["rule"], f"#{v['count']}",
                   v["action"], v["detail"], [f"{m['username']}: {m['content']}" for m in json.loads(v["evidence"])], sep=" | ")
     elif cmd == "listen":  # yalnızca okuma testi: gelen mesajları ekrana yazar
         from . import listener
-        STATE["running"] = True
-        for m in listener.messages(room):
-            print(m["sender"]["username"], [b["type"] for b in m["sender"]["identity"]["badges"]], m["content"], flush=True)
+        for slug, m in listener.messages(rooms):
+            print(slug, m["sender"]["username"], [b["type"] for b in m["sender"]["identity"]["badges"]], m["content"], flush=True)
     elif cmd == "run":
         from . import announcer, panel
         url = f"http://localhost:{panel.PORT}"
@@ -53,8 +55,10 @@ def main():
             return
         if getattr(sys, "frozen", False):  # paketlenmiş uygulamada terminal yok; çıktılar dosyaya gider
             sys.stdout = sys.stderr = open(DATA / "bot.log", "a", encoding="utf-8", buffering=1)
-        db.init()
-        STATE["running"] = bool(channel() and channel()["chatroom_id"])  # kurulum bittiyse açılışta kendiliğinden başlar
+        for slug in slugs():  # kurulumu biten kanallar açılışta kendiliğinden başlar
+            CURRENT.set(slug)
+            STATE["running"] = slug in ROOT["running"] and bool(channel()["chatroom_id"])
+        CURRENT.set(selected())
         threading.Thread(target=announcer.run, daemon=True).start()
         threading.Thread(target=chat_loop, daemon=True).start()
         print(f"Bot çalışıyor ({VERSION}). Panel: {url}", flush=True)

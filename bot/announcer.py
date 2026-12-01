@@ -1,7 +1,7 @@
-"""Yayın açıkken duyuruları rastgele sırayla, tekrar aralığı sınırlarıyla atar."""
+"""Yayın açıkken duyuruları rastgele sırayla, tekrar aralığı sınırlarıyla atar. Her kanalın kendi duyuruları ve takvimi vardır."""
 import random, time, traceback
 
-from . import CFG, STATE, channel, kick
+from . import CFG, CURRENT, STATE, channel, kick, slugs
 
 
 def pick(last, now, rmin, rmax):
@@ -11,29 +11,36 @@ def pick(last, now, rmin, rmax):
     return random.choice(ready) if ready else None
 
 
-def run():
-    last = {}  # duyuru metni -> son atılma zamanı (panelden liste değişse de korunur)
-    while True:
-        c = CFG["announcements"]
-        on = STATE["running"] and channel() is not None
-        mode = STATE["announce"]
+def turn(last, on, mode):
+    """Bağlamdaki kanal için bir tur: yayın durumunu okur, sırası gelen duyuruyu atar. Bir sonraki tura kadar beklenecek saniye."""
+    c = CFG["announcements"]
+    try:
         try:
-            try:
-                STATE["live"] = kick.is_live() if on else None
-            except Exception:
-                if mode != "on":  # elle açıkken yayın durumu okunamasa da duyuru atılır
-                    raise
-            texts = [m["text"] for m in c["messages"] if m["active"]]
-            if on and mode != "off" and (STATE["live"] or mode == "on") and texts:
-                i = pick([last.get(m, 0.0) for m in texts], time.time(),
-                         c["repeat_min_minutes"] * 60, c["repeat_max_minutes"] * 60)
-                if i is not None:
-                    kick.send(texts[i])
-                    last[texts[i]] = time.time()
-        except Exception as e:  # ağ hatasında bir sonraki turda tekrar dene
-            STATE["error"] = f"{time.strftime('%H:%M')} duyuru: {e}"
-            traceback.print_exc()
-        # Beklerken her saniye bak: Başlat'a basılınca ya da duyuru modu değişince 5 dk beklenmesin
-        end = time.time() + (c["gap_minutes"] * 60 if on else 10)
-        while time.time() < end and STATE["announce"] == mode and STATE["running"] == on:
-            time.sleep(1)
+            STATE["live"] = kick.is_live() if on else None
+        except Exception:
+            if mode != "on":  # elle açıkken yayın durumu okunamasa da duyuru atılır
+                raise
+        texts = [m["text"] for m in c["messages"] if m["active"]]
+        if on and mode != "off" and (STATE["live"] or mode == "on") and texts:
+            i = pick([last.get(m, 0.0) for m in texts], time.time(),
+                     c["repeat_min_minutes"] * 60, c["repeat_max_minutes"] * 60)
+            if i is not None:
+                kick.send(texts[i])
+                last[texts[i]] = time.time()
+    except Exception as e:  # ağ hatasında bir sonraki turda tekrar dene
+        STATE["error"] = f"{time.strftime('%H:%M')} duyuru: {e}"
+        traceback.print_exc()
+    return c["gap_minutes"] * 60 if on else 10
+
+
+def run():
+    last, wake = {}, {}  # kanal -> {duyuru metni: son atılma}; kanal -> (sonraki tur zamanı, o turdaki (çalışıyor, mod))
+    while True:
+        for slug in slugs():
+            CURRENT.set(slug)
+            key = (STATE["running"] and channel() is not None, STATE["announce"])
+            at, was = wake.get(slug, (0, None))
+            # Başlat'a basılınca ya da duyuru modu değişince turun bitmesi beklenmez
+            if time.time() >= at or was != key:
+                wake[slug] = (time.time() + turn(last.setdefault(slug, {}), *key), key)
+        time.sleep(1)
