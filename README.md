@@ -8,13 +8,20 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde) ve cezayı
   (standart, yalnızca sil, doğrudan timeout, doğrudan ban; kelimeye özel süreyle) ayrı seçebilirsin. Standart ceza
   ayarladığın ihlalde timeout, sonrakinde ban atar. `şeftali` yazman yeterli:
-  `seftali`, `ŞEFTAAALİ`, `ş e f t a l i`, `seftal1` de yakalanır.
+  `seftali`, `ŞEFTAAALİ`, `ş e f t a l i`, `seftal1` de yakalanır. Birden çok kelimelik kalıplar da türevleriyle
+  kelime kelime eşleşir: `yarrak kafalı` yasaksa `yarrrrak kafalı` yakalanır, tek başına `yarrak` yakalanmaz.
 - **Serbest kelimeler:** `oc` yasakken `ooc` gibi yazıldığı gibi serbest bıraktığın kelimeler yakalanmaz.
 - **Sayaç azalması:** ihlal sayacı her kullanıcıda 30 dakikada (ayarlanır) 1 azalır.
 - **Geçici moderatörler:** yazdığın kişiler bir mesajı `!sil`, `!to` gibi komutla cevaplayınca bot o işlemi yapar ve
   "kim istedi" diye kaydeder.
 - **Başka moderatörler:** onların sildiği mesajlar ihlal sayacına eklenir, timeout ve ban'leri kayda geçer.
 - **Hedefliyse yasak kelime:** kelime tek başına serbesttir, birine yöneltilmişse inceleme listesine düşer.
+- **Reklam botları:** bet reklamı, "izleyici artışı" gibi bot mesajları yakalanınca mesaj silinir ve kullanıcı
+  doğrudan kalıcı ban yer. Chatte gördüğün bot mesajını yapıştırman yeterli: ona benzeyen mesajlar yakalanır.
+  `deneme bonus` gibi kelime grupları da ekleyebilirsin (hepsi geçerse yakalar). Panel, bot mesajlarından bir prompt
+  oluşturur; bunu ChatGPT/Claude gibi bir yapay zekâya verip cevabını yapıştırınca kalıplar listeye eklenir. Her kalıp
+  görünür, tek tek açılıp kapatılabilir. Kapalı gelir.
+- **Spam:** art arda benzer mesaj yazana timeout atar.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar.
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.
 - **Komutlar:** biri `!abone` gibi bir komut yazınca bot onu etiketleyerek ayarladığın cevabı yazar.
@@ -75,7 +82,7 @@ sayfasına koyar.
 |---|---|
 | `bot/listener.py` | Chat okuma (Kick sitesinin websocket'i) |
 | `bot/kick.py` | Resmi API: giriş, mesaj, silme, timeout, ban |
-| `bot/rules.py` | Kurallar: yasaklı kelime, caps, muafiyet |
+| `bot/rules.py` | Kurallar: yasaklı kelime, reklam botu, spam, caps, muafiyet |
 | `bot/moderation.py` | Her mesaja kuralları uygular |
 | `bot/announcer.py` | Duyurular |
 | `bot/llm.py` | İsteğe bağlı yerel model |
