@@ -150,7 +150,7 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 <script>
 "use strict";
 // Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
-const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"]];
+const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"]];
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
 let hist = null, leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
@@ -676,6 +676,25 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         hist.messages.map(m => h("div", { class: "msg" }, h("span", { class: "u" }, new Date(m.at * 1000).toLocaleString("tr-TR")), h("span", { class: "t" }, m.content)))),
       h("p", { class: "hint" }, "Silinen mesaj: yasaklı kelime nedeniyle ya da panelden silinenler. Geçmiş kayıtlar ve mesajlar sayaç sıfırlansa da silinmez. Güncel ihlal sayacı, \"Standart ceza\" kelimelerinde timeout ve ban sırasını belirler.")];
   },
+  kayit() {
+    if (!logs) { loadLogs(); return [...head("Kayıtlar", "Yükleniyor…")]; }
+    const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: logQuery,
+      onkeydown: e => { if (e.key === "Enter") { logQuery = search.value.trim(); logs = null; render(); } } });
+    return [...head("Kayıtlar", "Bu kanaldaki bütün işlemler, en yeniden eskiye: botun, panelin, geçici moderatörlerin ve diğer moderatörlerin silme, timeout ve banları. Kayıtlar silinmez."),
+      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
+        h("button", { class: "btn", onclick: () => { logQuery = search.value.trim(); logs = null; render(); } }, "Ara"))),
+      logs.length ? card(null, h("table", { class: "usertable" },
+        h("thead", null, h("tr", null, h("th", null, "Zaman"), h("th", null, "Kullanıcı"), h("th", null, "Kural"), h("th", null, "İşlem"), h("th", null, "Ayrıntı"), h("th", null, "Mesaj"))),
+        h("tbody", null, logs.map(v => h("tr", null,
+          h("td", { class: "hint" }, new Date(v.at * 1000).toLocaleString("tr-TR")),
+          h("td", null, h("b", null, v.username)),
+          h("td", null, RULES[v.rule] || v.rule),
+          h("td", null, ACTIONS[v.action] || v.action),
+          h("td", { class: "hint" }, v.detail),
+          h("td", null, v.evidence.filter(m => m.user_id === v.user_id).map(m => m.content).join(" / ")))))),
+        logMore && h("button", { class: "btn", style: "margin-top:12px", onclick: () => loadLogs(logs[logs.length - 1].id) }, "Daha eski kayıtlar"))
+        : h("div", { class: "empty" }, "Kayıt yok.")];
+  },
   inceleme() {
     return [...head("İnceleme", "Botun aldığı aksiyonlar ve senin kararını bekleyen etiketler. Buradan mesaj silebilir, timeout ya da ban atabilir, cezayı kaldırabilirsin."),
       h("div", { class: "tabs" }, [["open", `İncelenecek${openCount ? " (" + openCount + ")" : ""}`], ["all", "Tüm kayıtlar"]].map(([k, l]) =>
@@ -741,7 +760,15 @@ function render() {
   $("main").replaceChildren(...VIEWS[page]().flat(3).filter(Boolean));
   markDirty();
 }
-function go(k) { page = k; location.hash = k; if (k === "kullanici") { users = null; hist = null; } if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
+function go(k) { page = k; location.hash = k; if (k === "kullanici") { users = null; hist = null; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
+let logs = null, logQuery = "", logMore = false;
+async function loadLogs(before) {
+  try {
+    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + (before ? "&before=" + before : ""));
+    logs = before ? logs.concat(page100) : page100; logMore = page100.length === 100;
+    if (page === "kayit") render();
+  } catch (e) { toast(e.message, true); }
+}
 async function loadUsers() {
   try { users = await api("/api/users"); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
 }

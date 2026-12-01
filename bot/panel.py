@@ -18,6 +18,11 @@ def violations(query):
     return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.violations(200, status)]
 
 
+def log_page(query):
+    before = int(query["before"][0]) if query.get("before") else None
+    return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50])]
+
+
 def user_history(query):
     h = db.history(int(query["id"][0]))
     return {"violations": [{**dict(v), "evidence": json.loads(v["evidence"])} for v in h["violations"]],
@@ -185,6 +190,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, kick.emote_groups())
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif url.path == "/api/log":
+            try:
+                self._json(200, log_page(urllib.parse.parse_qs(url.query)))
+            except ValueError:
+                self._json(400, {"error": "Geçersiz istek"})
         elif url.path == "/api/violations":
             self._json(200, violations(urllib.parse.parse_qs(url.query)))
         else:
