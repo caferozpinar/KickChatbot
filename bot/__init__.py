@@ -42,7 +42,6 @@ DEFAULT = {
     "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5,
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
     "commands": {"cooldown_seconds": 10, "items": []},
-    "clip": {"enabled": False, "default_seconds": 30},
     "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "templates": [], "groups": []},
     "helpers": {"nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
@@ -59,7 +58,6 @@ SHAPE = {
     "announcements": {"gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "warning": ""},
     "commands": {"cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
-    "clip": {"enabled": False, "default_seconds": 1},
     "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
     "helpers": {"nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
@@ -112,8 +110,6 @@ def validate(cfg):
         raise ValueError("Duyuru tekrar süresinde en az, en çoktan büyük olamaz")
     if cfg["spam"]["similarity_percent"] > 100:
         raise ValueError("Spam benzerlik yüzdesi 100'den büyük olamaz")
-    if not 10 <= cfg["clip"]["default_seconds"] <= 180:
-        raise ValueError("Clip süresi 10 ile 180 saniye arasında olmalı")
     if cfg["bots"]["similarity_percent"] > 100:
         raise ValueError("Bot kalıbı benzerlik yüzdesi 100'den büyük olamaz")
     if not 2 <= cfg["spam"]["repeat_count"] <= 50:
@@ -125,7 +121,7 @@ def migrate(cfg):
     """Eski sürümün ayar dosyasını bugünkü biçime getirir: eksik bölümler varsayılanla dolar, kelimeler yeni alanları alır."""
     if "running" not in cfg:  # eski sürümde yalnızca seçili kanal çalışırdı
         cfg = {**cfg, "running": [cfg["channel"].lower()] if cfg.get("channel") else []}
-    cfg = {**copy.deepcopy(DEFAULT), **cfg}
+    cfg = {**copy.deepcopy(DEFAULT), **{k: v for k, v in cfg.items() if k != "clip"}}  # v1.0.24-25'in kaldırılan clip ayarı
     cfg["caps"] = {**DEFAULT["caps"], **cfg["caps"]}  # eski dosyada "warning" yok
     cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages" yok
     cfg["announcements"]["messages"] = [{"text": m, "active": True} if isinstance(m, str) else m  # eski sürümde düz metindi

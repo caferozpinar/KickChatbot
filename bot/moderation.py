@@ -35,40 +35,6 @@ def command(text, name):
     return False
 
 
-_last_clip = [0.0]  # hesabın son clip zamanı: Kick hesap başına 60 sn bekletiyor (bütün kanallar ortak)
-
-
-def clip_command(text, name):
-    """'!clip [saniye] [başlık]': canlı yayından clip alıp linkini chate yazar. İşlendiyse True."""
-    c, words = CFG["clip"], text.split()
-    if not c["enabled"] or [w.lower() for w in words[:1]] != ["!clip"]:
-        return False
-    args = words[1:]
-    seconds = int(args.pop(0)) if args and args[0].isdigit() else c["default_seconds"]
-    if not 10 <= seconds <= 180:
-        kick.send(f"@{name} clip süresi 10 ile 180 saniye arasında olmalı")
-        return True
-    wait = 60 - (time.time() - _last_clip[0])
-    if wait > 0:
-        kick.send(f"@{name} yeni clip için {int(wait) + 1} sn bekle")
-        return True
-    _last_clip[0] = time.time()
-    print(f"[clip] {name}: {seconds} sn", flush=True)
-    _spawn(_make_clip, name, seconds, " ".join(args))
-    return True
-
-
-def _make_clip(name, seconds, title):
-    try:
-        url = kick.clip(seconds, title)
-    except Exception as e:  # oturum token'ı geçersiz, Kick sınırı ya da site değişti
-        print(f"[clip] alınamadı: {e}", flush=True)
-        STATE["error"] = f"{time.strftime('%H:%M')} clip: {e}"[:300]
-        kick.send(f"@{name} şu anda clip alamıyoruz")
-        return
-    kick.send(f"@{name} {url}" if url else f"@{name} yayın kapalıyken clip alınamaz")
-
-
 def _spawn(fn, *args):
     """Ayrı iş parçacığında çalıştırır; yeni iş parçacığı kanal bağlamını kendiliğinden almaz, kopyası verilir."""
     threading.Thread(target=contextvars.copy_context().run, args=(fn, *args), daemon=True).start()
@@ -255,7 +221,7 @@ def handle(ev):
                 return
         else:
             db.reset(uid, "caps")
-    if clip_command(text, name) or command(text, name):
+    if command(text, name):
         return
     if CFG["nick"] and rules.mentions(text, CFG["nick"]) and uid != ev["broadcaster"]["user_id"]:
         if CFG["llm"]["enabled"]:

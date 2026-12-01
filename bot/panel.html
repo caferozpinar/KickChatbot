@@ -338,7 +338,7 @@ const XFER = [
   ["Spam koruması", [["spam.enabled", "Açık/kapalı"], ["spam.similarity_percent", "Benzerlik yüzdesi"], ["spam.repeat_count", "Kaç tekrarda timeout"], ["spam.min_words", "En az kelime"], ["spam.timeout_minutes", "Timeout süresi"], ["spam.warning", "Uyarı mesajı"]]],
   ["Reklam botları", [["bots.enabled", "Açık/kapalı"], ["bots.templates", "Örnek cümleler"], ["bots.groups", "Kelime grupları"], ["bots.similarity_percent", "Benzerlik yüzdesi"], ["bots.max_messages", "İlk kaç mesajda ban"]]],
   ["Duyurular", [["announcements.messages", "Duyuru metinleri"], ["announcements.gap_minutes", "Duyurular arası süre"], ["announcements.repeat_min_minutes", "Tekrar en az"], ["announcements.repeat_max_minutes", "Tekrar en çok"]]],
-  ["Komutlar", [["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"], ["clip.enabled", "!clip açık/kapalı"], ["clip.default_seconds", "!clip varsayılan süre"]]],
+  ["Komutlar", [["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"]]],
   ["Geçici moderatörler", [["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
   ["Yapay zekâ", [["llm.enabled", "Açık/kapalı"], ["llm.url", "Ollama adresi", true], ["llm.model", "Model"], ["llm.context_messages", "Bağlam mesaj sayısı"], ["llm.dry_run", "Yazdırma modu"], ["llm.examples", "Örnekler"]]],
 ];
@@ -382,16 +382,6 @@ async function applyImport() {
   const n = xferIn.conflicts.filter(x => x.choice !== "keep").length;
   cfg = next; xferIn = null; render();
   toast(n ? `${n} ayar aktarıldı. Kalıcı olması için Kaydet'e bas.` : "Hiçbir ayar değişmedi");
-}
-
-// "Kick'e bağlan": emoteler ve !clip için kullanıcının Kick oturumu. off verilirse düğme basılamaz.
-function kickConnect(off, why) {
-  const login = status.login || {};
-  const TEXT = { waiting: "Açılan pencerede kick.com'a giriş yap; giriş yapınca pencere kendiliğinden kapanır.", done: "Bağlandı.", error: "Bağlanamadı: " + (login.error || "") };
-  return h("div", { class: "row", style: "margin-bottom:8px" },
-    h("button", { class: "btn primary", disabled: off || login.state === "waiting", title: off ? why : null, onclick: async () => {
-      try { await api("/api/kick-login", {}); await poll(); render(); } catch (e) { toast(e.message, true); } } }, status.session ? "Yeniden bağlan" : "Kick'e bağlan"),
-    h("span", { class: "hint" }, off ? why : TEXT[login.state] || (status.session ? "Bağlı." : "Bağlı değil.")));
 }
 
 // ---- kurulum yardımcıları
@@ -693,17 +683,6 @@ ${msgs.map(m => "- " + m).join("\n")}`;
             h("button", { class: "x", title: "Sil", onclick: () => { list.splice(i, 1); markDirty(); render(); } }, "×"));
         }) : h("div", { class: "empty", style: "margin-bottom:10px" }, "Duyuru yok; bot chate bir şey yazmaz."),
         h("button", { class: "btn", onclick: () => { list.push({ text: "Yeni duyuru", active: true }); markDirty(); render(); } }, "Duyuru ekle")),
-      card("Kick oturumu (emoteler ve !clip)", (() => {
-        const tok = h("input", { type: "password", placeholder: status.session ? "Kayıtlı (değiştirmek için yapıştır)" : "session_token değeri" });
-        const send = async v => { try { await api("/api/session", { token: v }); await poll(); render(); toast(v ? "Kaydedildi" : "Silindi"); } catch (e) { toast(e.message, true); } };
-        return [h("p", { class: "hint", style: "margin-top:0" }, "Duyuruda emotenin adını chate yazar gibi yaz (ör. KEKW); kanalın, global ve emoji emoteleri kendiliğinden çalışır. Senin sahip olduğun emoteler ve !clip komutu için Kick'e senin hesabınla bağlanılır."),
-          kickConnect(),
-          h("p", { class: "hint" }, "Düğmeye basınca Chrome, Edge ya da Brave ile ayrı bir pencere açılır; kick.com'a bir kez giriş yaparsın, oturum alınır ve pencere kapanır. Bu pencerenin kendi profili vardır, normal tarayıcına dokunulmaz; giriş hatırlandığı için sonraki seferde pencere kendiliğinden kapanır."),
-          h("p", { class: "hint" }, "Ya da elle: kick.com'da F12 > Application > Cookies > kick.com > session_token değerini kopyalayıp yapıştır. Kick'ten çıkış yaparsan oturum geçersiz olur, yeniden bağlanman gerekir."),
-          h("div", { class: "row" }, h("div", { class: "grow" }, tok),
-            h("button", { class: "btn", onclick: () => send(tok.value) }, "Kaydet"),
-            status.session && h("button", { class: "btn", onclick: () => send("") }, "Sil"))];
-      })()),
       card("Zamanlama", h("div", { class: "grid" },
         num("announcements.gap_minutes", "İki duyuru arası (dk)"),
         num("announcements.repeat_min_minutes", "Aynı duyuru en erken (dk)", "Bu süre dolmadan aynı duyuru tekrar atılmaz."),
@@ -721,13 +700,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         h("button", { class: "btn", onclick: () => { list.push({ trigger: "!komut", response: "cevap metni" }); markDirty(); render(); } }, "Komut ekle"),
         h("p", { class: "hint" }, "Komut tek kelime olmalı; yalnızca mesajın ilk kelimesiyse çalışır (\"!abone nasıl olunur\" çalışır, \"bana !abone linki ver\" çalışmaz). Büyük/küçük harf fark etmez. Bir mesajda birden fazla komut varsa listede önce gelen cevaplanır. Komutlar yayın kapalıyken de çalışır ve herkes kullanabilir.")),
       card("Bekleme", h("div", { class: "grid" },
-        num("commands.cooldown_seconds", "Aynı komut için bekleme (sn)", "Bu süre içinde aynı komut tekrar yazılırsa bot cevap vermez; chat dolmasın diye."))),
-      card("Clip komutu",
-        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: get("clip.enabled"), onchange: e => { set("clip.enabled", e.target.checked); render(); } }),
-          h("span", null, h("b", null, "!clip komutunu aç"), h("span", { class: "hint" }, "Biri \"!clip\" yazınca bot senin hesabınla canlı yayından clip alır ve linkini chate yazar. \"!clip 45 güzel an\": son 45 saniye, başlığı \"güzel an\". Süre yazılmazsa aşağıdaki süre, başlık yazılmazsa yayın başlığı kullanılır. Herkes kullanabilir."))),
-        h("div", { style: "margin-top:12px" }, kickConnect(!get("clip.enabled"), "Önce !clip komutunu aç")),
-        h("div", { class: "grid", style: "margin-top:12px" }, num("clip.default_seconds", "Varsayılan süre (sn)", "10 ile 180 arası (Kick'in sınırı).")),
-        h("p", { class: "hint" }, "Kick hesap başına 60 saniyede bir clip'e izin verir; bu sürede gelen !clip'e \"bekle\" cevabı verilir. Clip, senin Kick hesabınla alınır; bunun için yukarıdan Kick'e bağlı olmalısın."))];
+        num("commands.cooldown_seconds", "Aynı komut için bekleme (sn)", "Bu süre içinde aynı komut tekrar yazılırsa bot cevap vermez; chat dolmasın diye.")))];
   },
   yardimci() {
     const hp = cfg.helpers, DO = { delete: "Mesajı sil", timeout: "Sustur (timeout)", ban: "Banla" };
