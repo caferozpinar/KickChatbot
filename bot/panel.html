@@ -67,6 +67,18 @@ textarea { resize: vertical; min-height: 64px; }
 .words { display: flex; flex-direction: column; gap: 6px; }
 .word { display: grid; grid-template-columns: minmax(120px, 1fr) 190px auto auto; gap: 8px; align-items: center; background: var(--raised);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.log { padding: 0; overflow: hidden; }
+.log-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px 14px; padding: 11px 16px; border-top: 1px solid var(--line); }
+.log-row:first-child { border-top: 0; }
+.log-row .when { color: var(--muted); font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.log-row .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.log-row .name { font-weight: 600; overflow-wrap: anywhere; }
+.log-row .act { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.log-row .act.ban { color: var(--danger); border-color: var(--danger); }
+.log-row .act.timeout { color: var(--warn); border-color: var(--warn); }
+.log-row .meta { color: var(--muted); font-size: 12px; }
+.log-row .text { grid-column: 2; overflow-wrap: anywhere; padding: 6px 10px; background: var(--bg); border-radius: 6px; font-size: 13px; }
+@media (max-width: 560px) { .log-row { grid-template-columns: 1fr; } .log-row .text { grid-column: 1; } }
 .word .sum { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .word .sum b { color: var(--warn); font-weight: 600; }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; max-width: 520px; width: calc(100% - 32px); }
@@ -570,7 +582,8 @@ ${msgs.map(m => "- " + m).join("\n")}`;
           h("button", { class: "btn", onclick: () => { if (prompt.value) navigator.clipboard.writeText(prompt.value).then(() => toast("Kopyalandı")); } }, "Kopyala")),
         prompt, h("div", { style: "margin-top:10px" }, reply),
         h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn primary", onclick: takeReply }, "Cevaptaki kalıpları ekle"))),
-      card("Ayar", h("div", { class: "grid" }, num("bots.similarity_percent", "Benzerlik yüzdesi (1-100)", "Örnek cümlelerle kıyas eşiği. Düşürürsen daha çok yakalar ama masum mesaj riski artar."))),
+      card("Ayar", h("div", { class: "grid" }, num("bots.similarity_percent", "Benzerlik yüzdesi (1-100)", "Örnek cümlelerle kıyas eşiği. Düşürürsen daha çok yakalar ama masum mesaj riski artar."),
+        num("bots.max_messages", "İlk kaç mesajda ban", "Bot genelde ilk mesajında reklam yapar. Kullanıcının bu kanaldaki ilk bu kadar mesajındaysa ban atılır; daha eski kullanıcının mesajı yalnızca silinir ve İnceleme'ye düşer. 0: her zaman ban."))),
       card("Dene", probe, h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn", onclick: async () => {
         if (isDirty()) return toast("Önce değişiklikleri kaydet; deneme kayıtlı ayarlarla yapılır", true);
         try {
@@ -683,16 +696,17 @@ ${msgs.map(m => "- " + m).join("\n")}`;
     return [...head("Kayıtlar", "Bu kanaldaki bütün işlemler, en yeniden eskiye: botun, panelin, geçici moderatörlerin ve diğer moderatörlerin silme, timeout ve banları. Kayıtlar silinmez."),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { logQuery = search.value.trim(); logs = null; render(); } }, "Ara"))),
-      logs.length ? card(null, h("table", { class: "usertable" },
-        h("thead", null, h("tr", null, h("th", null, "Zaman"), h("th", null, "Kullanıcı"), h("th", null, "Kural"), h("th", null, "İşlem"), h("th", null, "Ayrıntı"), h("th", null, "Mesaj"))),
-        h("tbody", null, logs.map(v => h("tr", null,
-          h("td", { class: "hint" }, new Date(v.at * 1000).toLocaleString("tr-TR")),
-          h("td", null, h("b", null, v.username)),
-          h("td", null, RULES[v.rule] || v.rule),
-          h("td", null, ACTIONS[v.action] || v.action),
-          h("td", { class: "hint" }, v.detail),
-          h("td", null, v.evidence.filter(m => m.user_id === v.user_id).map(m => m.content).join(" / ")))))),
-        logMore && h("button", { class: "btn", style: "margin-top:12px", onclick: () => loadLogs(logs[logs.length - 1].id) }, "Daha eski kayıtlar"))
+      logs.length ? h("div", null, h("section", { class: "card log" }, logs.map(v => {
+        const d = new Date(v.at * 1000), text = v.evidence.filter(m => m.user_id === v.user_id).map(m => m.content).join(" / ");
+        return h("div", { class: "log-row" },
+          h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
+          h("div", { class: "head" },
+            h("span", { class: "name" }, v.username),
+            h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
+            h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
+          text && h("div", { class: "text" }, text));
+      })),
+        logMore && h("button", { class: "btn", onclick: () => loadLogs(logs[logs.length - 1].id) }, "Daha eski kayıtlar"))
         : h("div", { class: "empty" }, "Kayıt yok.")];
   },
   inceleme() {

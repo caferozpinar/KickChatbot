@@ -47,6 +47,10 @@ def add_message(mid, user_id, username, content, exempt):
                             (mid, time.time(), user_id, username, content, int(exempt))).rowcount == 1
 
 
+def message_count(user_id):
+    return _q("SELECT COUNT(*) c FROM messages WHERE user_id=?", user_id)[0]["c"]
+
+
 def message(mid):
     rows = _q("SELECT * FROM messages WHERE id=?", mid)
     return rows[0] if rows else None

@@ -43,7 +43,7 @@ DEFAULT = {
     "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5,
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
     "commands": {"cooldown_seconds": 10, "items": []},
-    "bots": {"enabled": False, "similarity_percent": 80, "templates": [], "groups": []},
+    "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "templates": [], "groups": []},
     "helpers": {"nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
 
@@ -59,7 +59,7 @@ SHAPE = {
     "announcements": {"gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "warning": ""},
     "commands": {"cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
-    "bots": {"enabled": False, "similarity_percent": 1, "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
+    "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
     "helpers": {"nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde
@@ -91,7 +91,7 @@ def _check(value, ref, path, key=""):
             raise ValueError(f"{path}: kanal adı yalnızca harf, rakam, _ ve - içerebilir")
     elif isinstance(ref, int) and not isinstance(ref, bool):
         # chatroom_id 0: henüz bağlanmadı. Kelimenin minutes değeri 0: genel timeout süresi kullanılır.
-        if value < (0 if key in ("chatroom_id", "minutes") else 1) or ("minutes" in key and value > 10080):
+        if value < (0 if key in ("chatroom_id", "minutes", "max_messages") else 1) or ("minutes" in key and value > 10080):
             raise ValueError(f"{path}: 1 ile {10080 if key.endswith('_minutes') else 'sonsuz'} arasında olmalı")
     return value
 
@@ -121,6 +121,7 @@ def migrate(cfg):
     """Eski sürümün ayar dosyasını bugünkü biçime getirir: eksik bölümler varsayılanla dolar, kelimeler yeni alanları alır."""
     cfg = {**copy.deepcopy(DEFAULT), **cfg}
     cfg["caps"] = {**DEFAULT["caps"], **cfg["caps"]}  # eski dosyada "warning" yok
+    cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages" yok
     cfg["announcements"]["messages"] = [{"text": m, "active": True} if isinstance(m, str) else m  # eski sürümde düz metindi
                                         for m in cfg["announcements"]["messages"]]
     cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed" yok
