@@ -89,6 +89,11 @@ dialog h2 { margin: 0 0 4px; font-size: 16px; } dialog .field { margin-top: 14px
 .opts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .opts label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .opts label.on { border-color: var(--accent); } .opts b { display: block; font-weight: 600; }
+.xgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.xsec { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.xhead { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.xfields { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0 4px; font-size: 13px; }
+.xfields label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 table.usertable { width: 100%; border-collapse: collapse; } table.usertable th, table.usertable td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 table.usertable th { color: var(--muted); font-weight: 600; font-size: 12px; } table.usertable td.n { text-align: right; font-variant-numeric: tabular-nums; }
 table.usertable th.n { text-align: right; }
@@ -167,7 +172,7 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 <script>
 "use strict";
 // Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
-const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"]];
+const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"], ["aktar", "Ayar aktarma"]];
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
 let userQuery = "", hist = null, leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
@@ -325,6 +330,60 @@ function wordDialog(w) {
   document.body.append(dlg); draw(); dlg.showModal();
 }
 
+// ---- ayar aktarma: başlık -> [ayar yolu, ad, kişisel mi]. Kişiseller dışa aktarmada başta seçili gelmez.
+const XFER = [
+  ["Genel", [["dry_run", "Yazdırma modu"], ["exempt_badges", "Muaf rozetler"], ["reset_seconds", "Sayaç sıfırlama süresi"], ["cross_ban", "Cross ban'e katılma"], ["nick", "İzlenen nick", true]]],
+  ["Yasaklı kelimeler", [["blacklist.words", "Kelime listesi"], ["blacklist.allowed", "Serbest kelimeler"], ["blacklist.strikes_before_timeout", "Kaçıncı ihlalde timeout"], ["blacklist.timeout_minutes", "Timeout süresi"], ["blacklist.decay_minutes", "Sayaç azalma süresi"]]],
+  ["Büyük harf", [["caps.streak", "Art arda kaç mesaj"], ["caps.min_letters", "En az harf"], ["caps.timeout_minutes", "Timeout süresi"], ["caps.warning", "Uyarı mesajı"]]],
+  ["Spam koruması", [["spam.enabled", "Açık/kapalı"], ["spam.similarity_percent", "Benzerlik yüzdesi"], ["spam.repeat_count", "Kaç tekrarda timeout"], ["spam.min_words", "En az kelime"], ["spam.timeout_minutes", "Timeout süresi"], ["spam.warning", "Uyarı mesajı"]]],
+  ["Reklam botları", [["bots.enabled", "Açık/kapalı"], ["bots.templates", "Örnek cümleler"], ["bots.groups", "Kelime grupları"], ["bots.similarity_percent", "Benzerlik yüzdesi"], ["bots.max_messages", "İlk kaç mesajda ban"]]],
+  ["Duyurular", [["announcements.messages", "Duyuru metinleri"], ["announcements.gap_minutes", "Duyurular arası süre"], ["announcements.repeat_min_minutes", "Tekrar en az"], ["announcements.repeat_max_minutes", "Tekrar en çok"]]],
+  ["Komutlar", [["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"]]],
+  ["Geçici moderatörler", [["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
+  ["Yapay zekâ", [["llm.enabled", "Açık/kapalı"], ["llm.url", "Ollama adresi", true], ["llm.model", "Model"], ["llm.context_messages", "Bağlam mesaj sayısı"], ["llm.dry_run", "Yazdırma modu"], ["llm.examples", "Örnekler"]]],
+];
+// Birleştirilebilen listeler: aynı öğe (bu alana göre) iki kez eklenmez. Değer listelerinde öğenin kendisi.
+const MERGE_KEY = { "blacklist.words": "word", "announcements.messages": "text", "commands.items": "trigger", "helpers.commands": "trigger", "bots.templates": "text", "bots.groups": "text",
+  "blacklist.allowed": null, "exempt_badges": null, "helpers.nicks": null };
+const mergeable = p => p in MERGE_KEY;
+const xferOut = new Set(XFER.flatMap(([, f]) => f.filter(([, , personal]) => !personal).map(([p]) => p)));
+let xferIn = null;  // {values, sel, unknown, conflicts}
+const pathGet = (o, p) => p.split(".").reduce((x, k) => x?.[k], o);
+function exportText(src, sel) {
+  const out = {};
+  for (const [, f] of XFER) for (const [p] of f) if (sel.has(p)) out[p] = pathGet(src, p);
+  return JSON.stringify({ "kick-bot-ayar": 1, ayarlar: out }, null, 1);
+}
+function parseImport(text) {
+  let data;
+  try { data = JSON.parse(text.trim()); } catch (e) { throw new Error("Metin okunamadı: tamamını kopyaladığından emin ol"); }
+  if (!data || data["kick-bot-ayar"] !== 1 || typeof data.ayarlar !== "object") throw new Error("Bu bir kick-bot ayar metni değil");
+  const known = new Map(XFER.flatMap(([, f]) => f.map(([p, , personal]) => [p, personal])));
+  const values = {}, unknown = [];
+  for (const [p, v] of Object.entries(data.ayarlar)) known.has(p) ? values[p] = v : unknown.push(p);
+  if (!Object.keys(values).length) throw new Error("Metinde tanınan ayar yok");
+  return { values, unknown, sel: new Set(Object.keys(values).filter(p => !known.get(p))), conflicts: null };
+}
+function merged(p, mine, theirs) {
+  const key = MERGE_KEY[p], id = x => key ? String(x?.[key] ?? "").toLowerCase() : JSON.stringify(x);
+  const have = new Set(mine.map(id));
+  return [...mine, ...theirs.filter(x => !have.has(id(x)))];
+}
+async function applyImport() {
+  if (xferIn.conflicts.some(x => !x.choice)) return toast("Her çakışan ayar için bir seçim yap", true);
+  const next = JSON.parse(JSON.stringify(cfg));
+  for (const x of xferIn.conflicts) {
+    if (x.choice === "keep") continue;
+    const keys = x.path.split("."), last = keys.pop(), parent = keys.reduce((o, k) => o[k], next), theirs = xferIn.values[x.path];
+    if (x.choice === "merge" && !Array.isArray(theirs)) return toast(`${x.path}: gelen değer liste değil`, true);
+    parent[last] = x.choice === "merge" ? merged(x.path, parent[last], theirs) : theirs;
+  }
+  try { await api("/api/check", next); } catch (e) { return toast("Aktarılamadı, ayar geçersiz: " + e.message, true); }
+  const n = xferIn.conflicts.filter(x => x.choice !== "keep").length;
+  cfg = next; xferIn = null; render();
+  toast(n ? `${n} ayar aktarıldı. Kalıcı olması için Kaydet'e bas.` : "Hiçbir ayar değişmedi");
+}
+
 // ---- kurulum yardımcıları
 const current = () => cfg.channels.find(c => c.slug.toLowerCase() === cfg.channel.toLowerCase());
 const ready = () => !!(current() && current().chatroom_id);
@@ -425,7 +484,8 @@ const VIEWS = {
     return [
       ...head("Genel", "Botun durumu, çalıştığı kanal ve kimlerin kurallardan muaf olduğu."),
       card("Çalışma modu",
-        toggle("dry_run", "Yazdırma modu", "Açıkken bot hiçbir mesajı silmez, kimseyi susturmaz; yalnızca ne yapacağını kaydeder. Kayıtlar ayrı bir deneme defterine gider.")),
+        toggle("dry_run", "Yazdırma modu", "Açıkken bot hiçbir mesajı silmez, kimseyi susturmaz; yalnızca ne yapacağını kaydeder. Kayıtlar ayrı bir deneme defterine gider."),
+        h("div", { style: "margin-top:14px" }, toggle("cross_ban", "Cross ban'e katıl", "Açıksa bu kanalda \"Cross ban\" düğmesi çıkar ve başka bir kanaldan atılan cross ban bu kanalda da uygulanır. Yalnızca cross ban'e katılan kanallar arasında geçerlidir; normal ban, timeout ve silme kanalda kalır."))),
       card("Kanallar",
         h("p", { class: "hint", style: "margin-top:-6px" }, "Bot bütün kanallarda aynı anda çalışır. Her kanalın ayarları, kayıtları ve Başlat/Durdur düğmesi ayrıdır; panel seçili kanalı gösterir. Başka bir kanalda kullanmak için o kanalda moderatör olmalısın. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar."),
         h("div", { class: "msgs" }, cfg.channels.map((c, i) => h("label", { class: "msg", style: "cursor:pointer;align-items:center" },
@@ -728,6 +788,74 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         : h("div", { class: "empty" }, userQuery ? "Bu isimde kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
       h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
   },
+  aktar() {
+    const box = (path, on, onchange) => h("input", { type: "checkbox", checked: on, onchange });
+    const pick = (paths, sel, redraw) => XFER.map(([title, fields]) => {
+      const own = fields.filter(([p]) => paths.includes(p));
+      if (!own.length) return null;
+      const all = own.every(([p]) => sel.has(p));
+      return h("div", { class: "xsec" },
+        h("label", { class: "xhead" }, box(null, all, e => { own.forEach(([p]) => e.target.checked ? sel.add(p) : sel.delete(p)); redraw(); }), h("b", null, title)),
+        h("div", { class: "xfields" }, own.map(([p, label, personal]) => h("label", null,
+          box(p, sel.has(p), e => { e.target.checked ? sel.add(p) : sel.delete(p); redraw(); }), label, personal && h("span", { class: "hint" }, " (kişisel)")))));
+    });
+    const saved0 = JSON.parse(saved);
+    const ex = h("textarea", { readonly: true, style: "min-height:140px;font-family:monospace;font-size:12px" });
+    const fillEx = () => { ex.value = exportText(saved0, xferOut); };
+    const exCard = card(`Dışa aktar (${current() ? current().slug : "kanal"})`,
+      h("p", { class: "hint", style: "margin-top:0" }, "Paylaşmak istediğin ayarları işaretle; aşağıdaki metni kopyalayıp gönder. Kaydedilmiş ayarlar aktarılır. Kick girişin ve uygulama anahtarın hiçbir zaman metne girmez."),
+      h("div", { class: "xgrid" }, pick(XFER.flatMap(([, f]) => f.map(([p]) => p)), xferOut, () => { render(); })),
+      h("div", { class: "row", style: "margin:10px 0" },
+        h("button", { class: "btn", onclick: () => { XFER.forEach(([, f]) => f.forEach(([p, , personal]) => personal ? xferOut.delete(p) : xferOut.add(p))); render(); } }, "Kişiseller hariç hepsi"),
+        h("button", { class: "btn", onclick: () => { xferOut.clear(); render(); } }, "Hiçbiri"),
+        h("button", { class: "btn primary", onclick: () => { if (!xferOut.size) return toast("Önce en az bir ayar seç", true); navigator.clipboard.writeText(ex.value).then(() => toast("Kopyalandı")); } }, "Kopyala")),
+      ex);
+    fillEx();
+
+    const paste = h("textarea", { placeholder: "Paylaşılan ayar metnini buraya yapıştır", style: "min-height:110px;font-family:monospace;font-size:12px" });
+    let imCard;
+    if (!xferIn) {
+      imCard = card(`İçe aktar (${current() ? current().slug : "kanal"})`,
+        h("p", { class: "hint", style: "margin-top:0" }, "Metni yapıştır; içindeki ayarlardan hangilerini alacağını seçeceksin. Ayarlar panelde seçili kanala uygulanır, Kaydet'e basana kadar hiçbir şey değişmez."),
+        paste, h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn primary", onclick: () => {
+          try { xferIn = parseImport(paste.value); render(); } catch (e) { toast(e.message, true); }
+        } }, "Oku")));
+    } else if (!xferIn.conflicts) {
+      imCard = card("İçe aktar: hangi ayarlar alınsın?",
+        xferIn.unknown.length ? h("p", { class: "hint", style: "margin-top:0" }, `Tanınmayan ${xferIn.unknown.length} ayar atlandı (başka bir sürümden olabilir).`) : null,
+        h("div", { class: "xgrid" }, pick(Object.keys(xferIn.values), xferIn.sel, () => render())),
+        h("div", { class: "row", style: "margin-top:10px" },
+          h("button", { class: "btn", onclick: () => { xferIn = null; render(); } }, "Vazgeç"),
+          h("button", { class: "btn primary", onclick: () => {
+            const chosen = [...xferIn.sel];
+            if (!chosen.length) return toast("En az bir ayar seç", true);
+            const same = chosen.filter(p => JSON.stringify(get(p)) === JSON.stringify(xferIn.values[p]));
+            xferIn.conflicts = chosen.filter(p => !same.includes(p)).map(p => ({ path: p, choice: "" }));
+            xferIn.same = same.length;
+            if (!xferIn.conflicts.length) { toast("Seçilen ayarların hepsi zaten aynı; değişiklik yok"); xferIn = null; }
+            render();
+          } }, "Devam")));
+    } else {
+      const label = p => { for (const [t, f] of XFER) { const x = f.find(([q]) => q === p); if (x) return `${t} › ${x[1]}`; } return p; };
+      const short = v => { const t = Array.isArray(v) ? `${v.length} öğe` : typeof v === "object" ? "…" : String(v); return t.length > 40 ? t.slice(0, 40) + "…" : t; };
+      const setAll = c => { xferIn.conflicts.forEach(x => { x.choice = c === "merge" && !mergeable(x.path) ? "overwrite" : c; }); render(); };
+      imCard = card("İçe aktar: çakışan ayarlar",
+        h("p", { class: "hint", style: "margin-top:0" }, `Bu ayarlar sende farklı. Her biri için ne yapılacağını seç.${xferIn.same ? ` (${xferIn.same} ayar zaten aynı, atlandı.)` : ""} Birleştir yalnızca listelerde var: iki liste birleşir, aynı öğe iki kez eklenmez.`),
+        h("div", { class: "row", style: "margin-bottom:10px" }, h("span", { class: "hint" }, "Hepsine:"),
+          h("button", { class: "btn small", onclick: () => setAll("merge") }, "Birleştir"),
+          h("button", { class: "btn small", onclick: () => setAll("overwrite") }, "Üstüne yaz"),
+          h("button", { class: "btn small", onclick: () => setAll("keep") }, "Eskiyi tut")),
+        h("table", { class: "usertable" }, h("tbody", null, xferIn.conflicts.map(x => h("tr", null,
+          h("td", null, h("b", null, label(x.path)), h("div", { class: "hint" }, `sende: ${short(get(x.path))} · gelen: ${short(xferIn.values[x.path])}`)),
+          h("td", { style: "white-space:nowrap;text-align:right" }, [["merge", "Birleştir"], ["overwrite", "Üstüne yaz"], ["keep", "Eskiyi tut"]].map(([k, l]) =>
+            k === "merge" && !mergeable(x.path) ? null : h("label", { style: "margin-left:12px;cursor:pointer" },
+              h("input", { type: "radio", name: "c-" + x.path, checked: x.choice === k, onchange: () => { x.choice = k; render(); } }), " ", l))))))),
+        h("div", { class: "row", style: "margin-top:12px" },
+          h("button", { class: "btn", onclick: () => { xferIn.conflicts = null; render(); } }, "Geri"),
+          h("button", { class: "btn primary", onclick: applyImport }, "Uygula")));
+    }
+    return [...head("Ayar aktarma", "Ayarlarını metin olarak başkalarıyla paylaş ya da paylaşılan ayarları al. İşlem panelde seçili kanal için yapılır."), exCard, imCard];
+  },
   kayit() {
     if (!logs) { loadLogs(); return [...head("Kayıtlar", "Yükleniyor…")]; }
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: logQuery,
@@ -782,6 +910,7 @@ function itemCard(v) {
       return h("div", { class: "row" }, h("span", { class: "who", style: "min-width:120px" }, name),
         minutes, h("button", { class: "btn small", onclick: () => act({ action: "timeout", user_id: uid, minutes: Math.trunc(Number(minutes.value)) }) }, "dk timeout"),
         h("button", { class: "btn small danger", onclick: () => act({ action: "ban", user_id: uid }, `${name} kalıcı olarak banlansın mı?`) }, "Banla"),
+        cfg.cross_ban && h("button", { class: "btn small danger", title: "Cross ban'e katılan bütün kanallarda kalıcı ban", onclick: () => act({ action: "crossban", user_id: uid }, `${name} cross ban'e katılan bütün kanallarda banlansın mı?`) }, "Cross ban"),
         h("button", { class: "btn small", onclick: () => act({ action: "unban", user_id: uid }) }, "Cezayı kaldır"),
         h("button", { class: "btn small", onclick: () => act({ action: "reset", user_id: uid }, `${name} kullanıcısının ihlal sayaçları sıfırlansın mı?`) }, "Sayaçları sıfırla"));
     })),

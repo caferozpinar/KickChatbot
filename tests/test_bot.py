@@ -12,7 +12,7 @@ from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, db, kick, list
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
 TEST_CFG = {
-    "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60,
+    "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False,
     "channel": "test", "channels": [{"slug": "test", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": ["test"],
     "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "decay_minutes": 30, "allowed": ["ooc"], "words": [
         {"word": "yarrak", "match": "variants", "targeted": False, "action": "standard", "minutes": 0, "notify": True},
@@ -364,6 +364,29 @@ class Handle(unittest.TestCase):
         for bad in ("", "   ", "x" * 501):
             with self.assertRaises(ValueError):
                 panel.chat_action({"ch": "test", "action": "send", "text": bad})
+
+    def test_cross_ban(self, llm, kick):
+        three = copy.deepcopy(TEST_CFG)
+        three["channels"] += [{"slug": "b", "chatroom_id": 2, "broadcaster_user_id": 2}, {"slug": "c", "chatroom_id": 3, "broadcaster_user_id": 3}]
+        bot.load_flat(three)
+        for s, on in (("test", True), ("b", True), ("c", False)):  # c cross ban'e katılmıyor
+            CURRENT.set(s)
+            CFG["cross_ban"] = on
+            db.init(":memory:")
+        CURRENT.set("test")
+        moderation.handle(event("reklam", uid=90))
+        with mock.patch.object(panel.kick, "ban", side_effect=lambda uid, why: (_ for _ in ()).throw(RuntimeError("yetki yok")) if bot.current() == "b" else None) as ban:
+            r = panel.chat_action({"ch": "test", "action": "crossban", "user_id": 90})["cross"]
+        self.assertEqual([c.args[0] for c in ban.call_args_list], [90, 90])                 # c'ye dokunulmadı
+        self.assertEqual((r["dry"], [f["slug"] for f in r["failed"]]), (["test"], ["b"]))   # b'deki hata test'i durdurmadı
+        self.assertEqual(bot.current(), "test")
+        self.assertEqual(db.violations(1)[0]["detail"], "cross ban, kaynak: test")
+        CFG["cross_ban"] = False                                                           # kapalı kanaldan cross ban atılamaz
+        with self.assertRaises(ValueError):
+            panel.chat_action({"ch": "test", "action": "crossban", "user_id": 90})
+        self.assertIsNone(panel.ROUTES["/api/check"](copy.deepcopy(TEST_CFG)))
+        with self.assertRaises(ValueError):
+            panel.ROUTES["/api/check"]({"dry_run": True})
 
     def test_config_file(self, llm, kick):
         tmp = pathlib.Path(tempfile.mkdtemp()) / "config.json"
