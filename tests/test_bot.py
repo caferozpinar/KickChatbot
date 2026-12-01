@@ -251,6 +251,12 @@ class Handle(unittest.TestCase):
         self.assertEqual([v for v in db.violations(50) if v["user_id"] == 8], [])
         moderation.mod_event({"_event": "banned", "user": {"id": 5, "username": "k"}, "banned_by": {"username": "ali"}, "permanent": True})
         self.assertEqual(db.violations(1)[0]["detail"], "ali attı")
+        moderation.mod_event({"_event": "banned", "user": {"id": 4, "username": "m"}, "banned_by": {"username": "ali"}, "permanent": False,
+                              "duration": 2, "expires_at": "2099-01-01T00:00:00+00:00"})
+        by = {u["user_id"]: u for u in db.users()}
+        self.assertEqual((by[5]["state"], by[4]["state"], by[4]["until"]), ("ban", "timeout", 4070908800))
+        moderation.handle(event("selam", uid=5))  # yazabiliyorsa banı kalkmıştır
+        self.assertIsNone({u["user_id"]: u for u in db.users()}[5]["state"])
 
     def test_ad_bots(self, llm, kick):
         for i, text in enumerate([

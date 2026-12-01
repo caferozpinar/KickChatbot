@@ -179,7 +179,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _bye.cancel()
             self._json(200, state())
         elif url.path == "/api/users":
-            self._json(200, [dict(u) for u in db.users()])
+            self._json(200, [dict(u) for u in db.users(urllib.parse.parse_qs(url.query).get("q", [""])[0][:50])])
         elif url.path == "/api/user":
             try:
                 self._json(200, user_history(urllib.parse.parse_qs(url.query)))

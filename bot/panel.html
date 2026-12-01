@@ -72,10 +72,12 @@ textarea { resize: vertical; min-height: 64px; }
 .log-row:first-child { border-top: 0; }
 .log-row .when { color: var(--muted); font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .log-row .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
-.log-row .name { font-weight: 600; overflow-wrap: anywhere; }
-.log-row .act { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.log-row .act.ban { color: var(--danger); border-color: var(--danger); }
-.log-row .act.timeout { color: var(--warn); border-color: var(--warn); }
+.log-row .name { font-weight: 600; overflow-wrap: anywhere; color: var(--text); text-decoration: none; }
+a.name:hover { text-decoration: underline; }
+td.detail { background: var(--bg); padding: 4px 14px 14px; } td.detail h4 { margin: 12px 0 8px; } td.detail .card { margin: 0; }
+table.usertable tr.open td { background: var(--raised); }
+.act { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.act.ban { color: var(--danger); border-color: var(--danger); } .act.timeout { color: var(--warn); border-color: var(--warn); }
 .log-row .meta { color: var(--muted); font-size: 12px; }
 .log-row .text { grid-column: 2; overflow-wrap: anywhere; padding: 6px 10px; background: var(--bg); border-radius: 6px; font-size: 13px; }
 @media (max-width: 560px) { .log-row { grid-template-columns: 1fr; } .log-row .text { grid-column: 1; } }
@@ -89,7 +91,9 @@ dialog h2 { margin: 0 0 4px; font-size: 16px; } dialog .field { margin-top: 14px
 .opts label.on { border-color: var(--accent); } .opts b { display: block; font-weight: 600; }
 table.usertable { width: 100%; border-collapse: collapse; } table.usertable th, table.usertable td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 table.usertable th { color: var(--muted); font-weight: 600; font-size: 12px; } table.usertable td.n { text-align: right; font-variant-numeric: tabular-nums; }
-table.usertable th.n { text-align: right; } .flag { color: var(--danger); font-weight: 700; } .zero { color: var(--muted); }
+table.usertable th.n { text-align: right; }
+table.usertable.fixed { table-layout: fixed; } table.usertable.fixed th, table.usertable.fixed td:not(.detail) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.log.scroll { max-height: 400px; overflow-y: auto; } .flag { color: var(--danger); font-weight: 700; } .zero { color: var(--muted); }
 @media (max-width: 760px) { .word { grid-template-columns: 1fr auto auto; } .word select { grid-column: 1 / -1; } }
 .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; }
 .x:hover { color: var(--danger); }
@@ -165,7 +169,7 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"]];
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
-let hist = null, leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
+let userQuery = "", hist = null, leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
@@ -670,24 +674,48 @@ ${msgs.map(m => "- " + m).join("\n")}`;
   kullanici() {
     if (!users) { loadUsers(); return [...head("Kullanıcılar", "Yükleniyor…")]; }
     const num = (v, flag) => h("td", { class: "n " + (v ? (flag ? "flag" : "") : "zero") }, v);
-    return [...head("Kullanıcılar", "Kural ihlali yapmış kullanıcılar ve bu kanalda aldıkları aksiyonlar. Veriler seçili kanala aittir."),
-      users.length ? card(null, h("table", { class: "usertable" },
-        h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", { class: "n" }, "Silinen mesaj"), h("th", { class: "n" }, "Timeout"),
-          h("th", { class: "n" }, "Ban"), h("th", { class: "n" }, "Güncel ihlal sayacı"), h("th", null, "Son olay"), h("th", null, ""))),
-        h("tbody", null, users.map(u => h("tr", null, h("td", null, h("b", null, u.username)), num(u.deleted), num(u.timeouts, true), num(u.bans, true), num(u.strikes),
-          h("td", { class: "hint" }, new Date(u.last * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })),
-          h("td", null, h("button", { class: "btn small", onclick: async () => {
-            try { hist = { name: u.username, ...await api("/api/user?id=" + u.user_id) }; render(); } catch (e) { toast(e.message, true); } } }, "Geçmiş"), " ", u.strikes ? h("button", { class: "btn small", onclick: async () => {
-            if (!confirm(`${u.username} kullanıcısının ihlal sayacı sıfırlansın mı? (Geçmiş kayıtlar silinmez.)`)) return;
-            try { await api("/api/action", { action: "reset_user", user_id: u.user_id }); await loadUsers(); } catch (e) { toast(e.message, true); } } }, "Sayacı sıfırla") : null))))))
-        : h("div", { class: "empty" }, "Henüz kayıtlı bir ihlal yok."),
-      hist && card(`${hist.name} geçmişi`, h("button", { class: "btn small", onclick: () => { hist = null; render(); } }, "Kapat"),
-        h("h4", null, "İhlaller ve silinen mesajlar"),
-        hist.violations.map(v => h("div", { class: "msg" }, h("span", { class: "u" }, new Date(v.at * 1000).toLocaleString("tr-TR")),
-          h("span", { class: "t" }, [RULES[v.rule] || v.rule, ACTIONS[v.action] || v.action, v.detail, ...v.evidence.filter(m => m.user_id === v.user_id).map(m => `"${m.content}"`)].filter(Boolean).join(" · ")))),
-        h("h4", null, "Mesaj geçmişi"),
-        hist.messages.map(m => h("div", { class: "msg" }, h("span", { class: "u" }, new Date(m.at * 1000).toLocaleString("tr-TR")), h("span", { class: "t" }, m.content)))),
-      h("p", { class: "hint" }, "Silinen mesaj: yasaklı kelime nedeniyle ya da panelden silinenler. Geçmiş kayıtlar ve mesajlar sayaç sıfırlansa da silinmez. Güncel ihlal sayacı, \"Standart ceza\" kelimelerinde timeout ve ban sırasını belirler.")];
+    const when = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const short = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const state = u => u.state === "ban" ? h("span", { class: "act ban" }, "Banlı")
+      : u.state === "timeout" && u.until > Date.now() / 1000 ? h("span", { class: "act timeout", title: "Bitiş: " + when(u.until) }, "Timeout · " + short(u.until))
+      : h("span", { class: "zero" }, "—");
+    const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: userQuery,
+      onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; hist = null; render(); } } });
+    const detail = u => h("tr", null, h("td", { colspan: 8, class: "detail" },
+      h("h4", null, "Olaylar"),
+      h("div", { class: "card log" }, hist.violations.length ? hist.violations.map(v => {
+        const text = v.evidence.filter(m => m.user_id === v.user_id).map(m => m.content).join(" / ");
+        return h("div", { class: "log-row" },
+          h("div", { class: "when" }, when(v.at)),
+          h("div", { class: "head" }, h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
+            h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
+          text && h("div", { class: "text" }, text));
+      }) : h("div", { class: "empty" }, "Olay yok.")),
+      h("h4", null, `Mesaj geçmişi (${hist.messages.length})`),
+      h("div", { class: "card log scroll" }, hist.messages.length ? hist.messages.map(m => h("div", { class: "log-row" },
+        h("div", { class: "when" }, when(m.at)), h("div", { class: "head" }, h("span", null, m.content))))
+        : h("div", { class: "empty" }, "Kayıtlı mesaj yok."))));
+    return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca olayları ve bütün mesajları altında açılır. Veriler seçili kanala aittir."),
+      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
+        h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; hist = null; render(); } }, "Ara"),
+        userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; hist = null; render(); } }, "Temizle"))),
+      users.length ? card(null, h("table", { class: "usertable fixed" },
+        h("colgroup", null, ["", "175px", "80px", "70px", "50px", "90px", "120px", "140px"].map(w => h("col", w ? { style: "width:" + w } : null))),
+        h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", null, "Durum"), h("th", { class: "n", title: "Silinen mesaj sayısı" }, "Silinen"), h("th", { class: "n" }, "Timeout"),
+          h("th", { class: "n" }, "Ban"), h("th", { class: "n" }, "İhlal sayacı"), h("th", null, "Son olay"), h("th", null, ""))),
+        h("tbody", null, users.flatMap(u => [h("tr", { class: hist && hist.id === u.user_id ? "open" : "" },
+          h("td", { title: u.username }, h("b", null, u.username)), h("td", null, state(u)),
+          num(u.deleted), num(u.timeouts, true), num(u.bans, true), num(u.strikes),
+          h("td", { class: "hint" }, when(u.last)),
+          h("td", { style: "white-space:nowrap;text-align:right" },
+            h("button", { class: "btn small", onclick: () => hist && hist.id === u.user_id ? (hist = null, render()) : openUser(u.user_id, u.username) },
+              hist && hist.id === u.user_id ? "Kapat" : "Detay"), " ",
+            u.strikes ? h("button", { class: "btn small", onclick: async () => {
+              if (!confirm(`${u.username} kullanıcısının ihlal sayacı sıfırlansın mı? (Geçmiş kayıtlar silinmez.)`)) return;
+              try { await api("/api/action", { action: "reset_user", user_id: u.user_id }); await loadUsers(); } catch (e) { toast(e.message, true); } } }, "Sayacı sıfırla") : null)),
+          hist && hist.id === u.user_id ? detail(u) : null]))))
+        : h("div", { class: "empty" }, userQuery ? "Bu isimde kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
+      h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
   },
   kayit() {
     if (!logs) { loadLogs(); return [...head("Kayıtlar", "Yükleniyor…")]; }
@@ -701,7 +729,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         return h("div", { class: "log-row" },
           h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
           h("div", { class: "head" },
-            h("span", { class: "name" }, v.username),
+            h("a", { class: "name", href: "#kullanici", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(v.user_id, v.username); } }, v.username),
             h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
             h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
           text && h("div", { class: "text" }, text));
@@ -774,7 +802,7 @@ function render() {
   $("main").replaceChildren(...VIEWS[page]().flat(3).filter(Boolean));
   markDirty();
 }
-function go(k) { page = k; location.hash = k; if (k === "kullanici") { users = null; hist = null; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
+function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; hist = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
 let logs = null, logQuery = "", logMore = false;
 async function loadLogs(before) {
   try {
@@ -784,7 +812,7 @@ async function loadLogs(before) {
   } catch (e) { toast(e.message, true); }
 }
 async function loadUsers() {
-  try { users = await api("/api/users"); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
+  try { users = await api("/api/users?q=" + encodeURIComponent(userQuery)); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
 }
 async function loadItems() {
   try {
@@ -809,8 +837,8 @@ function showNotes(notes) {
   }
 }
 async function openUser(id, name) {
-  go("kullanici");
-  try { hist = { name, ...await api("/api/user?id=" + id) }; render(); } catch (e) { toast(e.message, true); }
+  if (page !== "kullanici") go("kullanici", name);  // listede olmayabilir: isimle aranır
+  try { hist = { id, name, ...await api("/api/user?id=" + id) }; render(); } catch (e) { toast(e.message, true); }
 }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });

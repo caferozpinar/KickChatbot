@@ -29,6 +29,7 @@ def init(path=None):
                 id INTEGER PRIMARY KEY, at REAL, user_id INTEGER, username TEXT, rule TEXT, count INTEGER,
                 action TEXT, detail TEXT, evidence TEXT, status TEXT, notes TEXT DEFAULT '');
             CREATE TABLE IF NOT EXISTS examples(text TEXT PRIMARY KEY, label TEXT, note TEXT, at REAL);
+            CREATE TABLE IF NOT EXISTS status(user_id INTEGER PRIMARY KEY, state TEXT, until REAL);
         """)
         if "at" not in [c["name"] for c in _con.execute("PRAGMA table_info(counters)")]:  # eski veritabanı
             _con.execute("ALTER TABLE counters ADD COLUMN at REAL")
@@ -91,6 +92,16 @@ def log(user_id, username, rule, count, action, detail, evidence, status="done")
        status)
 
 
+def set_status(user_id, state, until=None):
+    """Kullanıcının son bilinen durumu: 'ban', 'timeout' (until'e kadar) ya da 'open'."""
+    _q("INSERT OR REPLACE INTO status VALUES(?,?,?)", user_id, state, until)
+
+
+def clear_status(user_id):
+    """Chate yazabildiyse banlı ya da timeout'ta değildir."""
+    _q("DELETE FROM status WHERE user_id=?", user_id)
+
+
 def teach(text, label, note):
     """Senin verdiğin karar: text (isimleri gizlenmiş mesaj) 'kisi' ya da 'serbest'. Aynı mesaj yeniden öğretilirse üzerine yazılır."""
     _q("INSERT OR REPLACE INTO examples VALUES(?,?,?,?)", text, label, note, time.time())
@@ -100,15 +111,22 @@ def examples():
     return _q("SELECT * FROM examples")
 
 
-def users():
+def _like(name):
+    """Kullanıcı adında harfiyen arama deseni ('_' ve '%' joker sayılmaz)."""
+    return "%" + name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def users(name=""):
     """Kullanıcı başına özet: kaç mesajı silindi, kaç timeout ve ban yedi, güncel ihlal sayacı. En son olay başta."""
     decay()
     return _q("""
         SELECT v.user_id, MAX(v.username) username, MAX(v.at) last,
                SUM(v.action IN ('delete', 'sil') OR (v.rule = 'blacklist' AND v.action IN ('timeout', 'ban'))) deleted,
                SUM(v.action = 'timeout') timeouts, SUM(v.action = 'ban') bans,
-               COALESCE((SELECT c.count FROM counters c WHERE c.user_id = v.user_id AND c.rule = 'blacklist'), 0) strikes
-        FROM violations v GROUP BY v.user_id ORDER BY last DESC LIMIT 500""")
+               COALESCE((SELECT c.count FROM counters c WHERE c.user_id = v.user_id AND c.rule = 'blacklist'), 0) strikes,
+               (SELECT s.state FROM status s WHERE s.user_id = v.user_id) state,
+               (SELECT s.until FROM status s WHERE s.user_id = v.user_id) until
+        FROM violations v GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\' ORDER BY last DESC LIMIT 500""", _like(name))
 
 
 def violations(n, status=None):
@@ -121,7 +139,7 @@ def violations(n, status=None):
 def log_page(before=None, name="", n=100):
     """Kayıtlar sayfası: en yeniden eskiye, 'before' id'sinden öncekiler; name verilirse kullanıcı adında arar."""
     return _q("""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?""",
-              before or 2**62, "%" + name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", n)
+              before or 2**62, _like(name), n)
 
 
 def history(user_id):

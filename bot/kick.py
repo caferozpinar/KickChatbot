@@ -2,7 +2,7 @@
 import base64, copy, hashlib, http.server, json, re, secrets, threading, time, tomllib
 import urllib.error, urllib.parse, urllib.request
 
-from . import CFG, DATA, SSL, channel, save
+from . import CFG, DATA, SSL, channel, db, save
 
 AUTH = "https://id.kick.com/oauth"
 API = "https://api.kick.com/public/v1"
@@ -180,6 +180,7 @@ def timeout(user_id, minutes, reason):
     MINE.add(("user", user_id))
     api("POST", "/moderation/bans", {
         "broadcaster_user_id": _bid(), "user_id": user_id, "duration": minutes, "reason": reason[:100]})
+    db.set_status(user_id, "timeout", time.time() + minutes * 60)
 
 
 def ban(user_id, reason):
@@ -187,12 +188,14 @@ def ban(user_id, reason):
         return
     MINE.add(("user", user_id))
     api("POST", "/moderation/bans", {"broadcaster_user_id": _bid(), "user_id": user_id, "reason": reason[:100]})
+    db.set_status(user_id, "ban")
 
 
 def unban(user_id):
     if _dry(f"timeout/ban kaldırılır (kullanıcı {user_id})"):
         return
     api("DELETE", "/moderation/bans", {"broadcaster_user_id": _bid(), "user_id": user_id})
+    db.set_status(user_id, "open")
 
 
 def is_live():
