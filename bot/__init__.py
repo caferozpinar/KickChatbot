@@ -43,6 +43,7 @@ DEFAULT = {
     "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5,
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
     "commands": {"cooldown_seconds": 10, "items": []},
+    "bots": {"enabled": False, "similarity_percent": 80, "templates": [], "groups": []},
     "helpers": {"nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
 
@@ -58,6 +59,7 @@ SHAPE = {
     "announcements": {"gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "warning": ""},
     "commands": {"cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
+    "bots": {"enabled": False, "similarity_percent": 1, "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
     "helpers": {"nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde
@@ -108,6 +110,8 @@ def validate(cfg):
         raise ValueError("Duyuru tekrar süresinde en az, en çoktan büyük olamaz")
     if cfg["spam"]["similarity_percent"] > 100:
         raise ValueError("Spam benzerlik yüzdesi 100'den büyük olamaz")
+    if cfg["bots"]["similarity_percent"] > 100:
+        raise ValueError("Bot kalıbı benzerlik yüzdesi 100'den büyük olamaz")
     if not 2 <= cfg["spam"]["repeat_count"] <= 50:
         raise ValueError("Spam tekrar sayısı 2 ile 50 arasında olmalı")
     return cfg

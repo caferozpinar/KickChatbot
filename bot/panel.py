@@ -37,6 +37,11 @@ def spam_test(body):
     return {"percent": pct, "similar": pct >= CFG["spam"]["similarity_percent"]}
 
 
+def bot_test(body):
+    b = CFG["bots"]
+    return {"found": rules.bot_hit(str(body["text"]), *rules.bot_patterns(b), b["similarity_percent"])}
+
+
 def action(body):
     """Bir kayıt üzerinden elle aksiyon. Hedef, o kaydın kanıtındaki bir mesaj ya da kullanıcı olmak zorunda."""
     if body["action"] == "reset_user":  # Kullanıcılar sayfasından: kayıtla ilgisiz, yalnızca sayaç sıfırlama
@@ -134,7 +139,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/config": save_config, "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/bottest": bot_test, "/api/bye": bye, "/api/session": lambda b: kick.set_session(str(b["token"])), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

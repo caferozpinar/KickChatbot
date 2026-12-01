@@ -19,6 +19,9 @@ TEST_CFG = {
             "dry_run": True, "examples": ""},
     "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "warning": "spam yapma"},
+    "bots": {"enabled": True, "similarity_percent": 80,
+             "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
+             "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
     "helpers": {"nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
 }
@@ -58,6 +61,12 @@ class Rules(unittest.TestCase):
         self.assertTrue(self.hit("GÖÖÖT", "göt", "anywhere"))
         for clean in ("sık kafalı", "şık"):  # mesajdaki Türkçe harf başka harfin yerine sayılmaz
             self.assertIsNone(self.hit(clean, "sik"), clean)
+
+    def test_blacklist_phrase(self):
+        for hit in ("yarrak kafalı", "sen YARRRRRAK  kafalı mısın", "y4rrak, kafalı"):
+            self.assertTrue(self.hit(hit, "yarrak kafalı"), hit)
+        for clean in ("yarrak", "kafalı yarrak", "yarrak çok kafalı"):  # kelimeler art arda ve sırayla gelmeli
+            self.assertIsNone(self.hit(clean, "yarrak kafalı"), clean)
 
     def test_blacklist_exact(self):
         for hit in ("oç", "OÇ", "sen oç!", "OÇ oç"):
@@ -242,6 +251,23 @@ class Handle(unittest.TestCase):
         self.assertEqual([v for v in db.violations(50) if v["user_id"] == 8], [])
         moderation.mod_event({"_event": "banned", "user": {"id": 5, "username": "k"}, "banned_by": {"username": "ali"}, "permanent": True})
         self.assertEqual(db.violations(1)[0]["detail"], "ali attı")
+
+    def test_ad_bots(self, llm, kick):
+        for i, text in enumerate([
+                "Salvobet 5.000 tl deneme bonusu kaçmaz googleden SALVOBET aratın knk 🔥",
+                "googleden salv0bet aratın başkan 5000 TL deneme bonusu yatırımsız 😎",
+                "yeni salvo bett 5000 TL bonus veriyor googleden aratın hocam 🤝",
+                "burda ne işin var @cebowav yayın açtı hadi gel ya",
+                "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir 🚀"]):
+            moderation.handle(event(text, uid=20 + i))
+        self.assertEqual([c.args[0] for c in kick.ban.call_args_list], [20, 21, 22, 23, 24])
+        kick.ban.reset_mock()
+        for text in ("yayın çok iyi gidiyor", "deneme yapıyorum", "Keyifli oyunlar ve bol muhabbetler dilerim! 🎮"):
+            moderation.handle(event(text, uid=30))
+        moderation.handle(event("googleden salvobet aratın", uid=31, badges=["moderator"]))  # muaf
+        CFG["bots"]["groups"][3]["active"] = False
+        moderation.handle(event("bu kapalı bir kalıp", uid=32))  # kapatılan kalıp yakalamaz
+        kick.ban.assert_not_called()
 
     def test_migrate(self, llm, kick):
         old = {"blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [

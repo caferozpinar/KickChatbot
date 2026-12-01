@@ -37,7 +37,13 @@ def _matcher(word, match):
     pattern = re.compile(_pattern(word))
     if match == "anywhere":  # başka kelimenin içinde de
         return lambda text: (m := pattern.search(normalize(text))) and m.group()
-    return lambda text: next((t for t in _WORD.findall(normalize(text)) if pattern.fullmatch(t)), None)  # variants
+    # variants: kalıptaki her kelime mesajda art arda gelen kelimelerle tek tek eşleşir ('yarrak kafalı' <- 'yarrrrak kafalı')
+    parts = [re.compile(_pattern(w)) for w in _WORD.findall(normalize(word))]
+    def find(text):
+        ws = _WORD.findall(normalize(text))
+        return next((" ".join(ws[i:i + len(parts)]) for i in range(len(ws) - len(parts) + 1)
+                     if all(p.fullmatch(w) for p, w in zip(parts, ws[i:]))), None)
+    return find
 
 
 _SEVERITY = {"delete": 0, "standard": 1, "timeout": 2, "ban": 3}
@@ -86,6 +92,22 @@ def similarity(a, b):
             del left[i]
             matched += 1
     return round(200 * matched / (len(x) + len(y)))
+
+
+def bot_patterns(bots):
+    """Açık kalıplar: (örnek cümleler, kelime grupları)."""
+    return [t["text"] for t in bots["templates"] if t["active"]], [g["text"] for g in bots["groups"] if g["active"]]
+
+
+def bot_hit(text, templates, groups, percent):
+    """Reklam botu kalıbı: örnek cümlelerden birine yeterince benzer ya da bir kelime grubunun hepsi geçiyorsa yakalanan kalıp, yoksa None.
+    Grup kelimeleri kelime içinde de aranır ('google' -> 'googleden'); '@' birinin etiketlendiğini gösterir."""
+    plain = normalize(text).translate(str.maketrans(_PLAIN))
+    for g in groups:
+        parts = normalize(g).translate(str.maketrans(_PLAIN)).split()
+        if parts and all(p in plain for p in parts):
+            return g
+    return next((t for t in templates if similarity(t, text) >= percent), None)
 
 
 def is_caps(text, min_letters):

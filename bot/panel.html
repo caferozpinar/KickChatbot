@@ -150,8 +150,8 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 <script>
 "use strict";
 // Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
-const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"]];
-const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör" };
+const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["inceleme", "İnceleme"]];
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
 let hist = null, leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
@@ -516,6 +516,68 @@ const VIEWS = {
       card("Uyarı mesajı", h("div", { class: "field" }, h("span", null, "Chate yazılacak uyarı"),
         emoteText(get("spam.warning"), v => set("spam.warning", v), 450, "@kullanıcı "),
         h("span", { class: "hint" }, "Kullanıcı etiketlenerek yazılır: \"@ahmet …\". Boş bırakırsan uyarı yazılmaz, yalnızca timeout atılır.")))];
+  },
+  bot() {
+    const list = (key, label, hint) => card(label,
+      h("p", { class: "hint", style: "margin-top:0" }, hint),
+      cfg.bots[key].length ? cfg.bots[key].map((m, i) => h("div", { class: "row", style: "margin-bottom:8px" },
+        h("input", { type: "checkbox", checked: m.active, title: "Açıkken bu kalıp kullanılır", onchange: e => { m.active = e.target.checked; markDirty(); } }),
+        h("input", { type: "text", maxlength: 500, value: m.text, oninput: e => { m.text = e.target.value.trim(); markDirty(); } }),
+        h("button", { class: "x", title: "Sil", onclick: () => { cfg.bots[key].splice(i, 1); markDirty(); render(); } }, "×")))
+        : h("div", { class: "empty", style: "margin-bottom:10px" }, "Liste boş."));
+    const add = (key, text) => { text = text.trim(); if (text && !cfg.bots[key].some(m => m.text === text)) cfg.bots[key].push({ text, active: true }); };
+    const paste = h("textarea", { placeholder: "Botun mesajını buraya yapıştır" });
+    const samples = h("textarea", { placeholder: "Bot mesajları, her satıra bir mesaj" }), prompt = h("textarea", { readonly: true, style: "min-height:160px" });
+    const reply = h("textarea", { placeholder: "Yapay zekânın cevabını buraya yapıştır" });
+    const makePrompt = () => {
+      const msgs = samples.value.split("\n").map(l => l.trim()).filter(Boolean);
+      if (!msgs.length) return toast("Önce bot mesajlarını yaz", true);
+      prompt.value = `Kick chatinde reklam botlarını yakalayan bir moderasyon botu için kalıp çıkar. Aşağıdaki mesajlar bot mesajları.
+Kurallar:
+- GRUP: aynı mesajda hepsi geçince bot sayılacak 2-3 kısa kelime kökü (ör. "google arat"). Kökler kelime içinde aranır, Türkçe harf ve büyük/küçük harf fark etmez. "@" birinin etiketlendiğini gösterir. Normal izleyicilerin yazabileceği genel kombinasyonlar seçme, yanlış yakalama kalıcı ban demek.
+- CÜMLE: botun hep aynı attığı, normal izleyicinin yazmayacağı tam cümleler.
+- Değişen marka adlarını kalıba koyma.
+Yalnızca şu biçimde cevap ver, açıklama yazma:
+GRUP: kelime1 kelime2
+CÜMLE: tam cümle
+
+Bot mesajları:
+${msgs.map(m => "- " + m).join("\n")}`;
+    };
+    const takeReply = () => {
+      let n = 0;
+      for (const line of reply.value.split("\n")) {
+        const m = line.trim().match(/^(GRUP|CÜMLE|CUMLE)\s*:\s*(.+)$/i);
+        if (m) { add(/^GRUP$/i.test(m[1]) ? "groups" : "templates", m[2].replace(/^["']|["']$/g, "")); n++; }
+      }
+      if (!n) return toast("Cevapta GRUP: ya da CÜMLE: satırı bulunamadı", true);
+      reply.value = ""; markDirty(); render(); toast(`${n} kalıp eklendi; kaydetmeyi unutma`);
+    };
+    const probe = h("textarea", { placeholder: "Denenecek mesaj" }), out = h("div", { class: "result" });
+    return [...head("Reklam botları", "Bet reklamı ve \"izleyici artışı\" gibi bot mesajları yakalanınca mesaj silinir ve kullanıcı uyarısız, doğrudan kalıcı ban yer. Muaf rozetliler (yayıncı, moderatör, VIP) kontrol edilmez."),
+      card(null, toggle("bots.enabled", "Reklam botu korumasını aç", "Yanlış yakalama kalıcı bana yol açar; kalıpları eklemeden önce aşağıda dene.")),
+      card("Bot mesajı ekle", paste, h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { class: "btn primary", onclick: () => { add("templates", paste.value); paste.value = ""; markDirty(); render(); } }, "Örnek cümle olarak ekle")),
+        h("p", { class: "hint" }, "Chatte gördüğün bot mesajını olduğu gibi yapıştır. Bundan sonra ona benzeyen mesajlar banlanır.")),
+      list("templates", "Örnek cümleler", "Gelen mesaj bunlardan birine aşağıdaki yüzde kadar benzerse yakalanır; birkaç kelime değişse de tutar. Kutusu boş olan kullanılmaz."),
+      list("groups", "Kelime grupları", "Bir satırdaki kelimelerin hepsi mesajda geçerse yakalanır; sıra önemsiz, kelime içinde de aranır (\"google arat\" → \"googleden aratın\"). Türkçe harf, rakamla yazım (salv0bet) ve harf uzatma (bett) fark etmez. \"@\" birinin etiketlendiğini arar."),
+      card("Kelime grubu ekle", (() => { const g = h("input", { type: "text", maxlength: 500, placeholder: "ör. deneme bonus" });
+        return h("div", { class: "row" }, h("div", { class: "grow" }, g), h("button", { class: "btn", onclick: () => { add("groups", g.value); markDirty(); render(); } }, "Ekle")); })()),
+      card("Yapay zekâ ile kalıp çıkar",
+        h("p", { class: "hint", style: "margin-top:0" }, "1) Bot mesajlarını yaz, 2) Prompt oluştur, 3) promptu ChatGPT/Claude gibi bir yapay zekâya ver, 4) cevabını aşağı yapıştırıp Ekle'ye bas. Eklenen kalıplar yukarıdaki listelere düşer; istemediğini kapatabilir ya da silebilirsin."),
+        samples, h("div", { class: "row", style: "margin:10px 0" },
+          h("button", { class: "btn", onclick: makePrompt }, "Prompt oluştur"),
+          h("button", { class: "btn", onclick: () => { if (prompt.value) navigator.clipboard.writeText(prompt.value).then(() => toast("Kopyalandı")); } }, "Kopyala")),
+        prompt, h("div", { style: "margin-top:10px" }, reply),
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn primary", onclick: takeReply }, "Cevaptaki kalıpları ekle"))),
+      card("Ayar", h("div", { class: "grid" }, num("bots.similarity_percent", "Benzerlik yüzdesi (1-100)", "Örnek cümlelerle kıyas eşiği. Düşürürsen daha çok yakalar ama masum mesaj riski artar."))),
+      card("Dene", probe, h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "btn", onclick: async () => {
+        if (isDirty()) return toast("Önce değişiklikleri kaydet; deneme kayıtlı ayarlarla yapılır", true);
+        try {
+          const r = await api("/api/bottest", { text: probe.value });
+          out.replaceChildren(h("div", { class: r.found ? "hit" : "clean" }, r.found ? `Bot sayılır ("${r.found}") → silinir ve ban` : "Bot sayılmaz"));
+        } catch (e) { toast(e.message, true); }
+      } }, "Dene")), out)];
   },
   duyuru() {
     const list = cfg.announcements.messages;
