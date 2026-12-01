@@ -1,5 +1,5 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
-import collections, itertools, threading, time
+import collections, datetime, itertools, threading, time
 
 from . import CFG, db, kick, llm, rules
 
@@ -102,6 +102,11 @@ def mod_event(ev):
             kick.MINE.discard(("user", who.get("id")))
             return
         action = "ban" if ev.get("permanent") else "timeout"
+        try:
+            until = None if ev.get("permanent") else datetime.datetime.fromisoformat(ev["expires_at"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            until = time.time() + int(ev.get("duration") or 0) * 60
+        db.set_status(who["id"], action, until)
         db.log(who["id"], who.get("username", "?"), "mod", 0, action, f"{by} attı" + ("" if ev.get("permanent") else f" (bitiş: {ev.get('expires_at')})"), [])
 
 
@@ -111,6 +116,7 @@ def handle(ev):
     exempt = rules.is_exempt(ev, CFG["exempt_badges"])
     if not db.add_message(mid, uid, name, text, exempt):
         return
+    db.clear_status(uid)
     if CFG["nick"] and rules.mentions(text, CFG["nick"]) and name.lower() != CFG["nick"].lower():
         notify("etiket", uid, name, text)
     if helper(ev):
