@@ -40,6 +40,8 @@ def _con():
         con.execute("ALTER TABLE messages ADD COLUMN deleted INTEGER DEFAULT 0")
     if "identity" not in cols:
         con.execute("ALTER TABLE messages ADD COLUMN identity TEXT")
+    if "imported" not in cols:  # kicklog'dan çekilen eski mesajlar: chat penceresinde ve model bağlamında görünmez
+        con.execute("ALTER TABLE messages ADD COLUMN imported INTEGER DEFAULT 0")
     if "at" not in [c["name"] for c in con.execute("PRAGMA table_info(counters)")]:  # eski veritabanı
         con.execute("ALTER TABLE counters ADD COLUMN at REAL")
         con.execute("UPDATE counters SET at=?", (time.time(),))
@@ -69,6 +71,20 @@ def add_message(mid, user_id, username, content, exempt, identity=None):
                             (mid, time.time(), user_id, username, content, int(exempt), identity)).rowcount == 1
 
 
+def import_messages(user_id, rows):
+    """Dışarıdan çekilen eski mesajlar: [(id, username, content, deleted, at)]. Zaten kayıtlı olanlar atlanır; eklenen sayısı döner."""
+    with _lock:
+        con = _con()
+        before = con.total_changes
+        con.executemany("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, deleted, imported) VALUES(?,?,?,?,?,0,?,1)",
+                        [(mid, at, user_id, name, text, int(deleted)) for mid, name, text, deleted, at in rows])
+        return con.total_changes - before
+
+
+def oldest(user_id):
+    return _q("SELECT MIN(at) m FROM messages WHERE user_id=?", user_id)[0]["m"]
+
+
 def message_count(user_id):
     return _q("SELECT COUNT(*) c FROM messages WHERE user_id=?", user_id)[0]["c"]
 
@@ -80,7 +96,7 @@ def mark_deleted(mid):
 def feed(after=0, n=150):
     """Chat penceresi: 'after' sırasından sonraki mesajlar, eskiden yeniye; after 0 ise son n mesaj.
     deleted: silinme bilgisi sonradan gelebilir, son 300 mesajdan silinenlerin id'leri de döner."""
-    rows = _q("SELECT rowid seq, id, at, user_id, username, content, exempt, deleted, identity FROM messages WHERE rowid > ? ORDER BY rowid DESC LIMIT ?", after, n)
+    rows = _q("SELECT rowid seq, id, at, user_id, username, content, exempt, deleted, identity FROM messages WHERE rowid > ? AND imported=0 ORDER BY rowid DESC LIMIT ?", after, n)
     gone = _q("SELECT id FROM (SELECT id, deleted FROM messages ORDER BY rowid DESC LIMIT 300) WHERE deleted=1")
     top = _q("SELECT COALESCE(MAX(rowid), 0) m FROM messages")[0]["m"]  # yazdırma modu değişince dosya değişir, sıra geri gidebilir
     return {"messages": [dict(r) for r in rows[::-1]], "deleted": [r["id"] for r in gone], "max": top}
@@ -93,7 +109,7 @@ def message(mid):
 
 def recent(n, user_id=None):
     """Son n mesaj, eskiden yeniye."""
-    where, args = ("WHERE user_id=?", (user_id, n)) if user_id is not None else ("", (n,))
+    where, args = ("WHERE imported=0 AND user_id=?", (user_id, n)) if user_id is not None else ("WHERE imported=0", (n,))
     return _q(f"SELECT * FROM messages {where} ORDER BY rowid DESC LIMIT ?", *args)[::-1]
 
 
@@ -179,7 +195,7 @@ def log_page(before=None, name="", n=100):
 def history(user_id):
     """Kullanıcının tüm ihlal kayıtları (kanıt mesajlarıyla) ve mesaj geçmişi. Sayaç sıfırlansa da silinmez."""
     return {"violations": _q("SELECT * FROM violations WHERE user_id=? ORDER BY id DESC", user_id),
-            "messages": _q("SELECT at, content FROM messages WHERE user_id=? ORDER BY rowid DESC", user_id)}
+            "messages": _q("SELECT at, content, imported FROM messages WHERE user_id=? ORDER BY at DESC", user_id)}
 
 
 def violation(vid):

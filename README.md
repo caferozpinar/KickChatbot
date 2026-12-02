@@ -40,7 +40,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
 - **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı; Detay'a
-  basınca olayları ve bütün mesajları altında açılır. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
+  basınca olayları ve bütün mesajları altında açılır. "Kicklog'dan çek" butonu kişinin bu kanaldaki eski mesajlarını
+  [kicklog.com](https://kicklog.com)'dan çekip kayda ekler (tıklama başına en çok 1000 mesaj; tekrar basınca daha
+  eskilere devam eder, aynı mesaj iki kez yazılmaz). Kicklog'un resmi bir API'si yok, site değişirse bu buton çalışmayabilir. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.

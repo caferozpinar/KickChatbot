@@ -755,9 +755,10 @@ ${msgs.map(m => "- " + m).join("\n")}`;
             h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
           text && h("div", { class: "text" }, text));
       }) : h("div", { class: "empty" }, "Olay yok.")),
-      h("h4", null, `Mesaj geçmişi (${hist.messages.length})`),
+      h("h4", null, `Mesaj geçmişi (${hist.messages.length}) `,
+        h("button", { class: "btn small", title: "kicklog.com'daki eski mesajlarını çekip buraya ekler", onclick: e => kicklog(e.target) }, "Kicklog'dan çek")),
       h("div", { class: "card log scroll" }, hist.messages.length ? hist.messages.map(m => h("div", { class: "log-row" },
-        h("div", { class: "when" }, when(m.at)), h("div", { class: "head" }, h("span", null, m.content))))
+        h("div", { class: "when" }, when(m.at) + (m.imported ? " · kicklog" : "")), h("div", { class: "head" }, h("span", null, m.content))))
         : h("div", { class: "empty" }, "Kayıtlı mesaj yok."))));
     return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca olayları ve bütün mesajları altında açılır. Veriler seçili kanala aittir."),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
@@ -997,6 +998,14 @@ function showNotes(notes) {
 async function openUser(id, name) {
   if (page !== "kullanici") go("kullanici", name);  // listede olmayabilir: isimle aranır
   try { hist = { id, name, ...await api("/api/user?id=" + id) }; render(); } catch (e) { toast(e.message, true); }
+}
+async function kicklog(btn) {
+  btn.disabled = true; btn.textContent = "Çekiliyor…";
+  try {
+    const r = await api("/api/kicklog", { user_id: hist.id, username: hist.name });
+    toast(`Kicklog: ${r.fetched} mesaj bulundu, ${r.added} yeni mesaj eklendi`);
+    hist = { ...hist, ...await api("/api/user?id=" + hist.id) }; render();
+  } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Kicklog'dan çek"; }
 }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });

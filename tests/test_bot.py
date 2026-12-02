@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import bot
-from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, db, kick, listener, llm, moderation, panel, rules, validate
+from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
 
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
@@ -439,6 +439,27 @@ class Handle(unittest.TestCase):
         db.init(":memory:")                                       # yazdırma modu değişti: başka defter
         moderation.handle(event("yeni defter", uid=70))
         self.assertLess(panel.feed({"ch": ["test"], "after": [str(after)]})["max"], after)
+
+    def test_kicklog_merge(self, llm, kick):
+        moderation.handle(event("canlı mesaj", uid=90, mid="k2"))
+        def page(results, cursor):
+            return {"success": True, "results": results, "pagination": {"hasNext": bool(cursor), "nextCursor": cursor}}
+        msg = lambda mid, at, uid=90, ch="test": {"kick_message_id": mid, "sender": {"id": uid, "username": "Eski"},
+                                                  "content": "m " + mid, "is_deleted": False, "createdAt": at, "channel_slug": ch}
+        pages = [page([msg("k2", "2026-12-01T10:00:00.000Z"), msg("k1", "2025-01-01T10:00:00Z"),
+                       msg("x", "2025-01-01T10:00:00Z", uid=91), msg("y", "2025-01-01T10:00:00Z", ch="baska")], {"ts": 1}),
+                 page([msg("k0", "2024-01-01T10:00:00Z")], None)]
+        with mock.patch("bot.kicklog._get", side_effect=pages) as get, mock.patch("bot.kicklog.time.sleep"):
+            self.assertEqual(kicklog.pull(90, "Eski"), {"fetched": 3, "added": 2})   # k2 zaten vardı; başka kullanıcı/kanal alınmadı
+        self.assertEqual(get.call_args_list[1].args[0]["cursorTs"], 1)
+        self.assertEqual([m["content"] for m in db.history(90)["messages"]], ["canlı mesaj", "m k1", "m k0"])  # zamana göre
+        self.assertEqual([m["content"] for m in panel.feed({"ch": ["test"]})["messages"]], ["canlı mesaj"])  # chate eskiler düşmez
+        self.assertEqual(len(db.recent(10, 90)), 1)
+        pages = [page([msg("k2", "2026-12-01T10:00:00Z")], {"ts": 10**13, "docId": "d"}), page([], None)]  # ilk sayfa zaten kayıtlı
+        with mock.patch("bot.kicklog._get", side_effect=pages) as get, mock.patch("bot.kicklog.time.sleep"):
+            kicklog.pull(90, "Eski")
+        self.assertEqual(get.call_args_list[1].args[0].get("cursorDocId"), None)            # bilinen en eski mesajın gerisine atladı
+        self.assertEqual(get.call_args_list[1].args[0]["cursorTs"], int(db.oldest(90) * 1000))
 
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
