@@ -1,7 +1,7 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
-import collections, contextvars, datetime, itertools, json, threading, time
+import collections, contextvars, datetime, itertools, json, queue, threading, time
 
-from . import CFG, STATE, current, db, kick, llm, rules
+from . import CFG, STATE, current, db, kick, kicklog, llm, rules
 
 
 def blacklist(targeted=False):
@@ -92,6 +92,42 @@ def helper(ev):
     return True
 
 
+def scan_history(me):
+    """Kanalda ilk kez yazanın başka kanallardaki mesajlarına (kicklog) bakar; reklam botu kalıbı varsa banlar, bulunanlar kanıt olur."""
+    uid, name, b = me["user_id"], me["username"], CFG["bots"]
+    try:
+        rows = kicklog.history(uid, name)
+    except Exception as e:  # kicklog'a ulaşılamadı: kişi normal kurallarla denetlenmeye devam eder
+        return print(f"[geçmiş tarama] {name}: kicklog hatası: {e}", flush=True)
+    pats = rules.bot_patterns(b)
+    hits = [(r, f) for r in rows if (f := rules.bot_hit(r["content"], *pats, b["similarity_percent"]))]
+    if not hits:
+        return print(f"[geçmiş tarama] {name}: {len(rows)} mesaj, reklam yok", flush=True)
+    if not STATE["running"] or not b["enabled"]:  # tarama sürerken kanal durdurulduysa
+        return
+    found = hits[0][1]
+    evidence = [me] + [{**r, "content": f"[{r['channel']}] {r['content']}"} for r, _ in hits[:10]]
+    db.log(uid, name, "bot", 0, "ban", f"{found} (başka kanallardaki {len(hits)} mesajında)", evidence)
+    print(f"[geçmiş tarama] {name}: başka kanallarda {len(hits)} reklam mesajı ('{found}'), ban", flush=True)
+    kick.delete(me["id"])
+    kick.ban(uid, "Reklam botu (başka kanallardaki mesajları)")
+
+
+_scans = queue.Queue()  # tek sırayla: akın gelince kicklog'a aynı anda onlarca istek gitmesin
+
+
+def _scanner():
+    while True:
+        ctx, me = _scans.get()
+        try:
+            ctx.run(scan_history, me)
+        except Exception as e:
+            print(f"[geçmiş tarama] hata: {e}", flush=True)
+
+
+threading.Thread(target=_scanner, name="gecmis-tarama", daemon=True).start()
+
+
 def mod_event(ev):
     """Başka bir moderatörün (ya da senin Kick arayüzünden) yaptığı silme/timeout/ban olayı.
     Silinen mesaj yasaklı kelime sayacına eklenir; sayaç dolunca bot timeout/ban atar. Timeout ve ban yalnızca kaydedilir."""
@@ -161,6 +197,8 @@ def handle(ev):
             print(f"[reklam botu] {name}: {text!r} -> '{found}', ban", flush=True)
             kick.ban(uid, "Reklam botu")
             return
+        if b["enabled"] and b["history_check"] and db.message_count(uid) == 1:  # kanaldaki ilk mesajı
+            _scans.put((contextvars.copy_context(), me))
         hit = rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
         if hit:
             entry, word = hit

@@ -24,6 +24,25 @@ def _get(params):
     return data
 
 
+def history(user_id, username, pages=2):
+    """Kullanıcının BAŞKA kanallardaki en yeni mesajları (en çok pages x 50): [{id, user_id, username, content, channel}]."""
+    params = {"username": username, "startDate": "2020-01-01",
+              "endDate": (datetime.date.today() + datetime.timedelta(days=1)).isoformat()}
+    out = []
+    for page in range(pages):
+        if page:
+            time.sleep(1)
+        data = _get(params)
+        out += [{"id": r["kick_message_id"], "user_id": user_id, "username": r["sender"]["username"],
+                 "content": r["content"], "channel": r.get("channel_slug", "")}
+                for r in data["results"] if r["sender"].get("id") == user_id and r.get("channel_slug", "").lower() != current()]
+        cur = data["pagination"].get("nextCursor")
+        if not (data["pagination"].get("hasNext") and cur):
+            break
+        params.update(cursorTs=cur["ts"], **({"cursorDocId": cur["docId"]} if cur.get("docId") else {}))
+    return out
+
+
 def pull(user_id, username):
     """Kullanıcının bu kanaldaki mesajlarını en yeniden geriye çeker: {'fetched': gelen, 'added': yeni eklenen}."""
     slug = current()
