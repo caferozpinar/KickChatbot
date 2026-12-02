@@ -359,8 +359,12 @@ async function openUser(ch, id, name, idt) {
         h("div", null, h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action), h("span", { class: "m" }, [RULES[v.rule] || v.rule, v.detail, when(v.at)].filter(Boolean).join(" · "))),
         v.evidence.filter(m => m.user_id === v.user_id).map(m => h("div", null, content(m.content)))))
         : h("p", { class: "m" }, "Olay yok."),
-      h("h4", null, `Mesajlar (${r.messages.length})`),
-      ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + "  "), content(m.content)))].flat());
+      h("h4", null, `Mesajlar (${r.messages.length}) `, h("button", { title: "kicklog.com'daki eski mesajlarını çekip buraya ekler", onclick: async e => {
+        const b = e.target; b.disabled = true; b.textContent = "Çekiliyor…";
+        try { const k = await api("/api/kicklog", { ch, user_id: id, username: name }); toast(`Kicklog: ${k.fetched} mesaj bulundu, ${k.added} yeni eklendi`); if (drawer.isConnected) openUser(ch, id, name, idt); }
+        catch (err) { toast(err.message, true); b.disabled = false; b.textContent = "Kicklog'dan çek"; }
+      } }, "Kicklog'dan çek")),
+      ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + (m.imported ? " · kicklog" : "") + "  "), content(m.content)))].flat());
   } catch (e) { body.replaceChildren(h("p", { class: "m" }, e.message)); }
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".drawer, .menu, .epanel").forEach(d => d.remove()); });

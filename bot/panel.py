@@ -2,7 +2,7 @@
 import http.server, json, os, threading, urllib.parse
 from pathlib import Path
 
-from . import CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
@@ -30,6 +30,12 @@ def user_history(query):
     h = db.history(int(query["id"][0]))
     return {"violations": [{**dict(v), "evidence": json.loads(v["evidence"])} for v in h["violations"]],
             "messages": [dict(m) for m in h["messages"]]}
+
+
+def kicklog_pull(body):
+    if body.get("ch"):
+        _use(body["ch"])
+    return kicklog.pull(int(body["user_id"]), str(body["username"])[:60])
 
 
 def test(body):
@@ -229,7 +235,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/kicklog": kicklog_pull, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
