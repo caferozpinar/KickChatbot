@@ -27,7 +27,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   doğrudan kalıcı ban yer. Chatte gördüğün bot mesajını yapıştırman yeterli: ona benzeyen mesajlar yakalanır.
   `deneme bonus` gibi kelime grupları da ekleyebilirsin (hepsi geçerse yakalar). Panel, bot mesajlarından bir prompt
   oluşturur; bunu ChatGPT/Claude gibi bir yapay zekâya verip cevabını yapıştırınca kalıplar listeye eklenir. Her kalıp
-  görünür, tek tek açılıp kapatılabilir. Kapalı gelir.
+  görünür, tek tek açılıp kapatılabilir. Kapalı gelir. "İlk mesajda geçmişi tara" açıksa kanalda ilk kez yazan kişinin
+  başka kanallardaki son 100 mesajına [kicklog.com](https://kicklog.com)'dan bakılır; kalıplara uyan varsa ban atılır ve
+  bulunan mesajlar kanıt olarak kaydedilir.
 - **Spam:** art arda benzer mesaj yazana timeout atar.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar.
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.

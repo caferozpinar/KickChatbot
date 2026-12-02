@@ -22,7 +22,7 @@ TEST_CFG = {
             "dry_run": True, "examples": ""},
     "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "warning": "spam yapma"},
-    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3,
+    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False,
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
@@ -461,6 +461,26 @@ class Handle(unittest.TestCase):
         self.assertEqual(get.call_args_list[1].args[0].get("cursorDocId"), None)            # bilinen en eski mesajın gerisine atladı
         self.assertEqual(get.call_args_list[1].args[0]["cursorTs"], int(db.oldest(90) * 1000))
 
+    def test_history_scan(self, llm, kick):
+        CFG["bots"] = {**CFG["bots"], "history_check": True}
+        ad = {"id": "o1", "user_id": 95, "username": "u95", "content": "yeni salvo bonus googleden aratın", "channel": "baska"}
+        with mock.patch.object(moderation, "_scans") as q, mock.patch.object(moderation.kicklog, "history", return_value=[ad]) as hist:
+            moderation.handle(event("selam", uid=95, mid="f1"))
+            moderation.handle(event("nasılsınız", uid=95, mid="f2"))      # ikinci mesajda tekrar taranmaz
+            self.assertEqual(q.put.call_count, 1)
+            ctx, me = q.put.call_args.args[0]
+            ctx.run(moderation.scan_history, me)
+        hist.assert_called_once_with(95, "u95")
+        kick.ban.assert_called_once()
+        kick.delete.assert_called_with("f1")
+        v = db.violations(1)[0]
+        self.assertEqual((v["rule"], v["action"], v["user_id"]), ("bot", "ban", 95))
+        self.assertEqual([m["content"] for m in json.loads(v["evidence"])], ["selam", "[baska] yeni salvo bonus googleden aratın"])
+        kick.reset_mock()
+        with mock.patch.object(moderation.kicklog, "history", return_value=[{**ad, "content": "iyi yayınlar"}]):
+            moderation.scan_history({**me, "user_id": 96})                  # temiz geçmiş: ceza yok
+        kick.ban.assert_not_called()
+
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
         old["clip"] = {"enabled": True, "default_seconds": 30}          # v1.0.24-25'te kaydedilmiş
@@ -567,7 +587,7 @@ class Handle(unittest.TestCase):
         moderation.handle(event("@Charasy bakar mısın"))
         moderation.handle(event("@Charasy test", uid=1))   # kendi mesajı LLM'i tetiklemez
         for th in threading.enumerate():
-            if th is not threading.current_thread():
+            if th is not threading.current_thread() and th.name != "gecmis-tarama":
                 th.join(5)
         llm.review.assert_called_once()
 
