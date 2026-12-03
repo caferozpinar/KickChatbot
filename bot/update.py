@@ -33,10 +33,17 @@ def check():
     except OSError as e:
         print(f"[güncelleme] son sürüm okunamadı: {e}", flush=True)
         return
+    if latest != INFO["latest"] and getattr(sys, "frozen", False) and newer(latest, VERSION):
+        print(f"[güncelleme] yeni sürüm var: {latest} (şu an {VERSION})", flush=True)
     INFO["latest"] = latest
     INFO["available"] = getattr(sys, "frozen", False) and newer(latest, VERSION)
-    if INFO["available"]:
-        print(f"[güncelleme] yeni sürüm var: {latest} (şu an {VERSION})", flush=True)
+
+
+def watch():
+    """Açılışta ve sonra her 30 dakikada bir bakar: bot uzun süre açık kalsa da yeni sürüm görülür."""
+    while True:
+        check()
+        time.sleep(1800)
 
 
 def install():
