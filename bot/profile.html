@@ -102,12 +102,12 @@ const msgEl = (m, withDay) => h("div", { class: "msg" + (m.deleted ? " gone" : "
   h("span", { class: "m" }, content(m.content)), m.deleted && h("span", { class: "gone-tag" }, "silindi"));
 
 const params = new URLSearchParams(location.search);
-let P = null;  // {name, data, busy, error, open: {ch, mode}, cursors: {kanal: imleç}, fetching: {kanal: true}, shown, q}
+let P = null;  // {name, data, busy, error, open: {ch, mode}, cursors: {kanal: imleç}, fetching: {kanal: true}, around: {olay: "busy"|"done"}, shown, q}
 
 async function load(name) {
   name = (name || "").trim().replace(/^@/, "");
   if (!name) return;
-  P = { name, busy: true, open: null, cursors: {}, fetching: {}, shown: 300, q: "" };
+  P = { name, busy: true, open: null, cursors: {}, fetching: {}, around: {}, shown: 300, q: "" };
   history.replaceState(null, "", "?" + new URLSearchParams({ ...Object.fromEntries(params), name }));
   draw();
   try {
@@ -131,6 +131,34 @@ async function fetchChannel(ch, more) {
   } catch (e) { p.chError = e.message; }
   p.fetching[ch] = false;
   if (P === p) redraw(ch);
+}
+
+// Cezadan hemen önceki mesajlar yüklü değilse kicklog'da o andan geriye (2023'e kadar) aranır; aramalar sırayla yapılır.
+const aroundKey = e => `${e.channel}|${e.at}`;
+let aroundBusy = false;
+async function fetchAround() {
+  if (aroundBusy) return;
+  aroundBusy = true;
+  const p = P;
+  let e;
+  while (P === p && P.open?.mode === "mod" && (e = needAround(P.open.ch)[0])) {
+    p.around[aroundKey(e)] = "busy"; redraw(e.channel);
+    try {
+      const r = await api("/api/profile", { name: p.name, channel: e.channel, user_id: p.data.user_id, before: e.at });
+      const seen = new Set(p.data.messages.map(m => m.id));
+      p.data.messages = p.data.messages.concat(r.messages.filter(m => !seen.has(m.id))).sort((a, b) => b.at - a.at);
+      if (r.errors.length) p.chError = r.errors[0];
+    } catch (err) { p.chError = err.message; }
+    p.around[aroundKey(e)] = "done";
+    if (P === p) redraw(e.channel);
+  }
+  aroundBusy = false;
+}
+// Öncesi bilinmeyen kicklog cezaları: 30 dakika öncesine ait yüklü mesaj yok ve henüz aranmadı.
+function needAround(ch) {
+  const msgs = P.data.messages.filter(m => m.channel === ch);
+  return P.data.events.filter(e => e.channel === ch && e.source === "kicklog" && !P.around[aroundKey(e)]
+    && !msgs.some(m => m.at <= e.at + 5 && m.at >= e.at - 1800));
 }
 
 function channels() {
@@ -176,7 +204,8 @@ function toggle(ch, mode) {
   P.shown = 300; P.q = ""; P.chError = null;
   if (prev && prev !== ch) redraw(prev);
   redraw(ch);
-  if (P.open && !(ch in P.cursors)) fetchChannel(ch);
+  if (P.open && !(ch in P.cursors)) fetchChannel(ch).then(fetchAround);
+  else if (P.open?.mode === "mod") fetchAround();
 }
 
 function chEl(c) {
@@ -230,13 +259,14 @@ function moderationView(c) {
   const used = new Set(), items = [];
   for (const e of P.data.events.filter(e => e.channel === c.name && (e.source === "kicklog" || e.kind in ACTIONS))) {
     let related = (e.ids || []).map(id => byId.get(id)).filter(Boolean);
-    if (!related.length) related = msgs.filter(m => m.at <= e.at + 5 && m.at >= e.at - 1800).slice(0, 5);  // ceza anından önceki 30 dakika
+    const searched = P.around[aroundKey(e)] === "done";
+    // Kicklog'da arandıysa cezadan önceki son 5 mesaj (ne kadar eski olursa olsun), aranmadıysa son 30 dakikadakiler.
+    if (!related.length) related = msgs.filter(m => m.at <= e.at + 5 && (searched || m.at >= e.at - 1800)).slice(0, 5);
     related.forEach(m => used.add(m.id));
     items.push({ at: e.at, e, related });
   }
   msgs.filter(m => m.deleted && !used.has(m.id)).forEach(m => items.push({ at: m.at, m }));
   items.sort((a, b) => b.at - a.at);
-  const oldest = msgs.length ? msgs[msgs.length - 1].at : Infinity;
   const evEl = ({ e, related }) => {
     const k = e.kind === "ban" ? "var(--danger)" : e.kind === "timeout" ? "var(--warn)" : "var(--muted)";
     const title = e.source === "kicklog" ? (e.kind === "ban" ? "Ban" : `Timeout ${span(e.minutes || 0)}`) : ACTIONS[e.kind];
@@ -246,7 +276,9 @@ function moderationView(c) {
     return h("div", { class: "ev", style: `--k:${k}` },
       h("div", { class: "ev-head" }, h("b", null, title), h("span", { class: "meta" }, full(e.at)), h("span", { class: "meta" }, info.filter(Boolean).join(", "))),
       related.length ? [h("div", { class: "sub" }, e.ids?.length ? "İlgili mesajları" : "Cezadan önceki son mesajları"), related.map(m => msgEl(m, true))]
-        : h("div", { class: "sub" }, e.at < oldest && P.cursors[c.name] ? "Bu tarihteki mesajları henüz yüklenmedi; aşağıdan daha eskilerini getir." : "Bu cezanın öncesinde mesajı görünmüyor."));
+        : h("div", { class: "sub" }, e.source !== "kicklog" ? "Kayıtta ilgili mesaj yok."
+            : P.around[aroundKey(e)] === "done" ? "Bulunamadı: bu cezadan önce bu kanalda mesajı yok (2023 başına kadar arandı)."
+            : "Cezadan önceki mesajları kicklog.com'da aranıyor…"));
   };
   return [P.chError && h("div", { class: "note" }, P.chError),
     items.length ? items.map(x => x.e ? evEl(x) : h("div", { class: "ev", style: "--k:var(--danger)" },

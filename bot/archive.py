@@ -1,0 +1,58 @@
+"""Kicklog arşivi: kicklog.com'dan bir kez yüklenen her mesaj ve ban/timeout burada kalır (bütün kanallar, tek dosya).
+Kullanıcı geçmişi önce buraya bakar; temizlik gerekirse dosya elle silinir. Kanal veritabanlarından ayrıdır:
+yazdırma modu değişse de aynı dosya kullanılır."""
+import sqlite3, threading
+
+from . import DATA
+
+_lock = threading.Lock()
+_con = None
+_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, channel TEXT, user_id INTEGER, username TEXT, content TEXT, deleted INTEGER, at REAL);
+    CREATE INDEX IF NOT EXISTS messages_user ON messages(user_id, channel, at);
+    CREATE INDEX IF NOT EXISTS messages_name ON messages(username COLLATE NOCASE);
+    CREATE TABLE IF NOT EXISTS bans(id TEXT PRIMARY KEY, username TEXT, channel TEXT, at REAL, permanent INTEGER, minutes INTEGER,
+        banned_by TEXT, status TEXT, unbanned_by TEXT, reason TEXT);
+    CREATE INDEX IF NOT EXISTS bans_name ON bans(username COLLATE NOCASE);
+"""
+
+
+def _q(sql, *args, many=None):
+    global _con
+    with _lock:
+        if _con is None:
+            _con = sqlite3.connect(DATA / "kicklog.db", check_same_thread=False, isolation_level=None)
+            _con.row_factory = sqlite3.Row
+            _con.executescript(_SCHEMA)
+        if many is not None:
+            before = _con.total_changes
+            _con.executemany(sql, many)
+            return _con.total_changes - before
+        return _con.execute(sql, args).fetchall()
+
+
+def save_messages(rows):
+    """rows: [{id, channel, user_id, username, content, deleted, at}]. Yeni eklenen sayısı döner; silinme bilgisi sonradan gelirse işlenir."""
+    added = _q("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,?)",
+               many=[(r["id"], r["channel"].lower(), r["user_id"], r["username"], r["content"], int(r["deleted"]), r["at"]) for r in rows])
+    _q("UPDATE messages SET deleted=1 WHERE id=?", many=[(r["id"],) for r in rows if r["deleted"]])
+    return added
+
+
+def save_bans(name, bans):
+    _q("INSERT OR REPLACE INTO bans VALUES(?,?,?,?,?,?,?,?,?,?)",  # durum (sürüyor/kaldırıldı) sonradan değişebilir
+       many=[(b["id"], name.lower(), b["channel"], b["at"], int(b["kind"] == "ban"), b["minutes"], b["by"], b["status"], b["unbanned_by"], b["reason"])
+             for b in bans if b.get("id")])
+
+
+def messages(name, user_id=None):
+    sql, arg = ("user_id=?", user_id) if user_id else ("username=? COLLATE NOCASE", name)
+    return [dict(r) for r in _q(f"SELECT * FROM messages WHERE {sql}", arg)]
+
+
+def bans(name):
+    return [dict(r) for r in _q("SELECT * FROM bans WHERE username=? COLLATE NOCASE", name)]
+
+
+def oldest(user_id, channel):
+    return _q("SELECT MIN(at) m FROM messages WHERE user_id=? AND channel=?", user_id, channel)[0]["m"]

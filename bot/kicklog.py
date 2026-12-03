@@ -26,7 +26,8 @@ def _get(path, params=None):
 def _params(**extra):
     # Site bitiş tarihini UTC'ye göre en çok yarın kabul ediyor; yerel tarih gece yarısından sonra bir gün ileri olur.
     end = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=1)
-    return {"startDate": "2020-01-01", "endDate": end.isoformat(), **extra}
+    return {"startDate": "2023-01-01",  # Kick 2023 başında açıldı; öncesinde kayıt yok
+             "endDate": end.isoformat(), **extra}
 
 
 def _next(data, params):

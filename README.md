@@ -52,8 +52,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   silinen mesajları ve hangi kanalda kimden ban/timeout yediği görünür. Mesaj geçmişi bulunan her kanalın altında iki
   düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili
   mesajlarıyla açar. Chat penceresinde bir kullanıcıya basınca da aynı ekran açılır. Veriler
-  botun kendi kayıtlarından ve [kicklog.com](https://kicklog.com)'dan gelir; kendi kanallarındaki mesajlar kayda da
-  eklenir. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
+  botun kendi kayıtlarından ve [kicklog.com](https://kicklog.com)'dan gelir. Kicklog'dan bir kez yüklenen her mesaj ve
+  ceza `kicklog.db` arşivine yazılır (bütün kanallar); sonraki açılışta önce oradan gelir. Bir cezanın öncesindeki
+  mesajlar yüklü değilse kicklog'da o tarihten geriye 2023 başına kadar aranır. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.
@@ -88,7 +89,7 @@ Sonra uygulama menüsünden **kick-bot**'u aç.
 - **Güncelleme:** uygulama her açılışta GitHub'daki son sürüme bakar; yenisi varsa panel "İndirip güncelleyeyim mi?"
   diye sorar. Onaylarsan yeni sürüm indirilir, eskisinin yerine konur ve bot yeniden başlar; ayarların silinmez.
 
-Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.
+Ayarların, kayıtların ve kicklog arşivinin (`kicklog.db`) durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.
 
 ### Chat penceresini her zaman üstte tutmak
 
