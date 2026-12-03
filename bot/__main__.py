@@ -66,14 +66,21 @@ def main():
         for slug, m in listener.messages(rooms):
             print(slug, m["sender"]["username"], [b["type"] for b in m["sender"]["identity"]["badges"]], m["content"], flush=True)
     elif cmd == "run":
-        from . import announcer, autostart, panel
+        from . import announcer, autostart, panel, update
         url = f"http://localhost:{panel.PORT}"
-        try:
-            server = panel.server()
-        except OSError:  # zaten çalışıyor: ikinci kez açan kullanıcıya paneli göster (otomatik başlatmada değil)
-            if "--no-browser" not in sys.argv:
-                open_panel(url)
-            return
+        waits = 20 if "--restarted" in sys.argv else 0  # güncellemeden sonra eski süreç kapanana kadar bekle
+        while True:
+            try:
+                server = panel.server()
+                break
+            except OSError:  # zaten çalışıyor: ikinci kez açan kullanıcıya paneli göster (otomatik başlatmada değil)
+                if waits:
+                    waits -= 1
+                    time.sleep(0.5)
+                    continue
+                if "--no-browser" not in sys.argv:
+                    open_panel(url)
+                return
         if getattr(sys, "frozen", False):  # paketlenmiş uygulamada terminal yok; çıktılar dosyaya gider
             sys.stdout = sys.stderr = open(DATA / "bot.log", "a", encoding="utf-8", buffering=1)
         for slug in slugs():  # kurulumu biten kanallar açılışta kendiliğinden başlar
@@ -82,6 +89,8 @@ def main():
         CURRENT.set(selected())
         threading.Thread(target=announcer.run, daemon=True).start()
         threading.Thread(target=chat_loop, daemon=True).start()
+        update.cleanup()
+        threading.Thread(target=update.check, daemon=True).start()
         try:
             autostart.refresh()
         except OSError as e:

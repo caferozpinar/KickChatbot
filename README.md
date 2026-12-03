@@ -49,8 +49,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
 - **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı.
 - **Kullanıcı geçmişi:** bir kullanıcı adı yaz (ya da Kullanıcılar'da Detay'a bas): bütün kanallardaki mesajları,
-  silinen mesajları, hangi kanalda kimden ban/timeout yediği tek bir zaman akışında görünür. Solda kanallar kendi
-  renkleriyle listelenir; birine basınca yalnızca o kanal gösterilir ve o kanalın mesajları ayrıca çekilir. Veriler
+  silinen mesajları ve hangi kanalda kimden ban/timeout yediği görünür. Mesaj geçmişi bulunan her kanalın altında iki
+  düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili
+  mesajlarıyla açar. Chat penceresinde bir kullanıcıya basınca da aynı ekran açılır. Veriler
   botun kendi kayıtlarından ve [kicklog.com](https://kicklog.com)'dan gelir; kendi kanallarındaki mesajlar kayda da
   eklenir. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
@@ -84,7 +85,8 @@ Sonra uygulama menüsünden **kick-bot**'u aç.
   çalışmaya devam eder. Kapatmak için üstteki **Kapat** düğmesi. Bot kapanınca chat penceresi de kendiliğinden kapanır.
 - **Genel → Otomatik başlat** açıksa bot bilgisayar açılınca arka planda başlar (panel açılmaz; görmek için
   uygulamayı her zamanki gibi aç). Windows'ta kullanıcının başlangıç kaydına, Linux'ta `~/.config/autostart`'a yazılır.
-- Güncellemek için yeni sürümü indirip eskisinin yerine koy; ayarların silinmez.
+- **Güncelleme:** uygulama her açılışta GitHub'daki son sürüme bakar; yenisi varsa panel "İndirip güncelleyeyim mi?"
+  diye sorar. Onaylarsan yeni sürüm indirilir, eskisinin yerine konur ve bot yeniden başlar; ayarların silinmez.
 
 Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.
 
