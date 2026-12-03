@@ -375,7 +375,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif url.path == "/api/state":
             self._json(200, state())
         elif url.path == "/api/users":
-            self._json(200, [dict(u) for u in db.users(urllib.parse.parse_qs(url.query).get("q", [""])[0][:50])])
+            q = urllib.parse.parse_qs(url.query)
+            kind = q.get("f", [""])[0]
+            self._json(200, [dict(u) for u in db.users(q.get("q", [""])[0][:50], kind if kind in db.USER_FILTERS else "")])
         elif url.path in ("/api/emotes", "/api/badges"):
             try:
                 q = urllib.parse.parse_qs(url.query)
