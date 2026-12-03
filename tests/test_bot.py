@@ -535,6 +535,11 @@ class Handle(unittest.TestCase):
             again = panel.profile({"name": "eski"})                 # kicklog'a ulaşılamasa da arşivden gelir
         self.assertIn("m2", [m["id"] for m in again["messages"]])
         self.assertEqual([e["kind"] for e in again["events"] if e["source"] == "kicklog"], ["timeout"])
+        with mock.patch("bot.kicklog._get") as get:
+            local = panel.profile({"name": "eski", "local": True})      # yerel: kicklog'a hiç gidilmez
+        get.assert_not_called()
+        self.assertEqual(sorted(m["id"] for m in local["messages"]), ["m1", "m2"])
+        self.assertEqual(len(local["events"]), 2)
         with mock.patch("bot.kicklog._get", return_value=search) as get:
             panel.profile({"name": "eski", "channel": "a", "before": 1000.0})
         self.assertEqual(get.call_args.args[1]["cursorTs"], 1005000)   # cezadan hemen öncesi aranır
@@ -576,14 +581,25 @@ class Handle(unittest.TestCase):
         seen = []
         work = queue.Queue()
         for i in range(5):
-            work.put(("test", {"id": f"q{i}", "content": f"m{i}", "sender": {"id": 7, "username": "u7", "identity": None}}))
-        with mock.patch.object(moderation, "handle", side_effect=lambda ev: seen.append(ev["content"])):
+            work.put(("test", {"message_id": f"q{i}", "content": f"m{i}", "sender": {"user_id": 7, "username": "u7", "identity": None}}))
+        with mock.patch.object(moderation, "handle", side_effect=lambda ev, stored: seen.append(ev["content"])):
             t = threading.Thread(target=main_mod._worker, args=(work,), daemon=True)
             t.start()
             for _ in range(100):
                 if len(seen) == 5: break
                 threading.Event().wait(0.02)
         self.assertEqual(seen, ["m0", "m1", "m2", "m3", "m4"])        # sırayla, hiçbiri atlanmadan
+
+    def test_chat_loop_stores_before_queue(self, llm, kick):
+        import bot.__main__ as main_mod
+        from bot import listener
+        m = {"id": "cl1", "content": "selam", "sender": {"id": 7, "username": "u7", "identity": None}}
+        queued = []
+        with mock.patch.object(listener, "messages", return_value=iter([("test", m), ("test", m)])), \
+             mock.patch.object(main_mod, "_worker"), mock.patch("queue.Queue.put", lambda self, x: queued.append(x)):
+            main_mod.chat_loop()
+        self.assertEqual(db.recent(5, 7)[0]["content"], "selam")      # sıradaki işi beklemeden kaydedildi
+        self.assertEqual([x[1]["message_id"] for x in queued], ["cl1"])  # ikinci kez gelen sıraya girmez
 
     def test_indexes_and_bot_deleted_count(self, llm, kick):
         names = [r["name"] for r in db._q("SELECT name FROM sqlite_master WHERE type='index'")]

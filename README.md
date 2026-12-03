@@ -10,7 +10,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   üstteki listeden seçilen kanalı gösterir. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar.
 - **Chat:** panelin **Chat** sekmesi bütün kanalların chatini yan yana gösterir, her sütunun tepesinde kanal adı;
   **📌 Üstte aç** ile chat, başka uygulamaya geçsen de en üstte kalan bir pencerede açılır. Kick'teki gibi her mesajın solunda sil, timeout ve ban; rozetler ve kullanıcı renkleri; her sütunun altında
-  emote seçicili mesaj yazma alanı. Kullanıcı adına tıklayınca o kanaldaki olayları ve mesajları açılır.
+  emote seçicili mesaj yazma alanı. Kullanıcı adına tıklayınca o kanaldaki olayları ve mesajları açılır. Üstteki kanal listesinde
+  bir kanalı sürükleyip başka bir kanalın üstüne bırakınca sütunların sırası değişir; sıra bu tarayıcıda hatırlanır. Sağ üstteki **Otomatik kaydır** tiki kaldırılınca yeni mesaj gelse de
+  sütunlar yerinde durur, eski mesajlar da kaybolmaz; tik tekrar konunca en alta iner.
 
 - **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde) ve cezayı
   (standart, yalnızca sil, doğrudan timeout, doğrudan ban; kelimeye özel süreyle) ayrı seçebilirsin. Standart ceza
@@ -53,7 +55,10 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili
   mesajlarıyla açar. Chat penceresinde bir kullanıcıya basınca da aynı ekran açılır. Veriler
   botun kendi kayıtlarından ve [kicklog.com](https://kicklog.com)'dan gelir. Kicklog'dan bir kez yüklenen her mesaj ve
-  ceza `kicklog.db` arşivine yazılır (bütün kanallar); sonraki açılışta önce oradan gelir. Bir cezanın öncesindeki
+  ceza `kicklog.db` arşivine yazılır (bütün kanallar); sonraki açılışta kayıtlı olanlar hemen gösterilir, kicklog arkadan
+  yenilerini ekler. Genel aramadan sonra
+  panele ekli kanalların her biri kicklog'da ayrıca, kanal filtresiyle sorulur. Böylece senin kanallarındaki mesajlar
+  genel aramada az çıksa da eksiksiz gelir. Bir cezanın öncesindeki
   mesajlar yüklü değilse kicklog'da o tarihten geriye 2023 başına kadar aranır. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.

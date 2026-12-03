@@ -21,12 +21,20 @@ def rooms():
 def chat_loop():
     """Dinleyici gelen her mesajı sıraya koyar, ayrı bir iş parçacığı sırayla işler. Kick'e yapılan silme/ban istekleri
     yavaşlasa da dinleyici sunucunun ping'lerine cevap vermeye devam eder (25 sn cevapsız kalırsa Kick bağlantıyı keser).
-    Hiçbir mesaj atlanmaz; iş birikirse sırada bekler."""
-    from . import listener
+    Hiçbir mesaj atlanmaz; iş birikirse sırada bekler. Mesaj sıraya girmeden kaydedilir: kurallar başka bir mesaj için
+    Kick'i beklerken de chat penceresinde hemen görünür."""
+    from . import listener, moderation
     work = queue.Queue()
     threading.Thread(target=_worker, args=(work,), daemon=True).start()
-    for item in listener.messages(rooms):
-        work.put(item)
+    for slug, m in listener.messages(rooms):
+        if "_event" not in m:
+            CURRENT.set(slug)
+            if channel() is None:  # kanal az önce listeden kaldırıldı
+                continue
+            m = moderation.from_websocket(m, channel()["broadcaster_user_id"])
+            if not moderation.store(m):  # aynı mesaj ikinci kez geldi
+                continue
+        work.put((slug, m))
 
 
 BACKLOG = 200  # sırada bu kadar mesaj birikince panelde uyarı
@@ -48,7 +56,7 @@ def _worker(work):
             if "_event" in m:
                 moderation.mod_event(m)
             else:
-                moderation.handle(moderation.from_websocket(m, channel()["broadcaster_user_id"]))
+                moderation.handle(m, stored=True)
         except Exception as e:  # tek bir mesajdaki hata botu düşürmesin
             STATE["error"] = f"{time.strftime('%H:%M')} aksiyon: {e}"
             traceback.print_exc()
