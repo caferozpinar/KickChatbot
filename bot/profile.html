@@ -110,27 +110,45 @@ async function load(name) {
   P = { name, busy: true, open: null, cursors: {}, fetching: {}, around: {}, shown: 300, q: "" };
   history.replaceState(null, "", "?" + new URLSearchParams({ ...Object.fromEntries(params), name }));
   draw();
+  const p = P;
+  // Önce yerelde olanlar (botun kayıtları ve kicklog arşivi) hemen gösterilir, kicklog.com arkadan doldurur.
+  try {
+    const d = await api("/api/profile", { name, local: true });
+    if (P !== p) return;
+    if (d.messages.length || d.events.length) { p.data = d; p.syncing = true; draw(); }
+  } catch (e) {}
   try {
     const d = await api("/api/profile", { name });
-    if (P.name !== name) return;
-    P.data = d; P.cursors[""] = d.cursor;
-  } catch (e) { if (P.name === name) P.error = e.message; }
-  if (P.name === name) { P.busy = false; draw(); }
+    if (P !== p) return;
+    const ids = new Set(d.messages.map(m => m.id));  // beklerken kanal bazında getirilenler kaybolmasın
+    if (p.data) d.messages = d.messages.concat(p.data.messages.filter(m => !ids.has(m.id))).sort((a, b) => b.at - a.at);
+    p.data = d; p.cursors[""] = d.cursor;
+  } catch (e) { if (P === p) p.error = e.message; }
+  if (P !== p) return;
+  p.busy = p.syncing = false; draw();
+  // Genel arama her kanaldan az mesaj getirir: senin kanalların ayrıca, kanal filtresiyle ve sırayla sorulur.
+  for (const ch of p.data?.channels || []) {
+    if (P !== p) return;  // başka kullanıcı arandı
+    await fetchChannel(ch);
+  }
 }
 // Kanalın mesajlarını kicklog'dan ayrıca çeker (genel aramada her kanaldan az mesaj gelir); more: daha eskileri.
-async function fetchChannel(ch, more) {
+function fetchChannel(ch, more) {
   const p = P;
-  if (p.fetching[ch]) return;
-  p.fetching[ch] = true; redraw(ch);
-  try {
-    const r = await api("/api/profile", { name: p.name, channel: ch, user_id: p.data.user_id, cursor: more ? p.cursors[ch] : null });
-    const seen = new Set(p.data.messages.map(m => m.id));
-    p.data.messages = p.data.messages.concat(r.messages.filter(m => !seen.has(m.id))).sort((a, b) => b.at - a.at);
-    p.cursors[ch] = r.cursor;
-    if (r.errors.length) p.chError = r.errors[0];
-  } catch (e) { p.chError = e.message; }
-  p.fetching[ch] = false;
-  if (P === p) redraw(ch);
+  if (p.fetching[ch]) return p.fetching[ch];  // aynı kanal zaten çekiliyor: o isteğin bitmesi beklenir
+  p.fetching[ch] = (async () => {
+    try {
+      const r = await api("/api/profile", { name: p.name, channel: ch, user_id: p.data.user_id, cursor: more ? p.cursors[ch] : null });
+      const seen = new Set(p.data.messages.map(m => m.id));
+      p.data.messages = p.data.messages.concat(r.messages.filter(m => !seen.has(m.id))).sort((a, b) => b.at - a.at);
+      p.cursors[ch] = r.cursor;
+      if (r.errors.length) p.chError = r.errors[0];
+    } catch (e) { p.chError = e.message; }
+    p.fetching[ch] = false;
+    if (P === p) redraw(ch);
+  })();
+  redraw(ch);
+  return p.fetching[ch];
 }
 
 // Cezadan hemen önceki mesajlar yüklü değilse kicklog'da o andan geriye (2023'e kadar) aranır; aramalar sırayla yapılır.
@@ -189,6 +207,7 @@ function draw() {
       h("span", { class: st.timeouts ? "warn" : "" }, h("b", null, st.timeouts ?? "?"), "timeout"),
       h("span", { class: st.permanent ? "bad" : "" }, h("b", null, st.permanent ?? "?"), "ban"),
       st.active_now ? h("span", { class: "bad" }, h("b", null, st.active_now), "kanalda şu an cezalı") : null),
+    P.syncing && h("div", { class: "hint" }, "Kayıtlı olanlar gösteriliyor, kicklog.com'dan yenileri getiriliyor…"),
     d.errors.map(e => h("div", { class: "note" }, e + ". Yalnızca botun kendi kayıtları gösteriliyor.")),
     h("h2", null, "Mesaj geçmişi bulunan kanallar"),
     list.length ? h("div", { class: "chs" }, list.map(chEl)) : h("div", { class: "empty" }, "Bu kullanıcının hiçbir kanalda mesajı ya da cezası görünmüyor."));
@@ -197,6 +216,8 @@ function draw() {
 function redraw(ch) {
   const old = document.querySelector(`.ch[data-ch="${CSS.escape(ch)}"]`), c = channels().find(x => x.name === ch);
   if (old && c) old.replaceWith(chEl(c));
+  else if (c && document.querySelector(".chs")) document.querySelector(".chs").append(chEl(c));  // mesajı yeni bulunan kanal
+  else if (c && !P.open) draw();  // liste boştu
 }
 function toggle(ch, mode) {
   const prev = P.open?.ch;

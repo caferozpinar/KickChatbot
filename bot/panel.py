@@ -66,7 +66,8 @@ def _ban(b):
 def profile(body):
     """Kullanıcı profili: bütün kanallardaki mesajları (silinenler işaretli) ve ban/timeout'ları.
     Kaynaklar: botun kendi kanallarındaki kayıtları, kicklog arşivi (daha önce yüklenenler) ve kicklog.com. Kicklog'dan gelen
-    her şey arşive yazılır. channel: yalnızca o kanalın mesajları; cursor: daha eskileri; before: o andan hemen önceki mesajlar."""
+    her şey arşive yazılır. channel: yalnızca o kanalın mesajları; cursor: daha eskileri; before: o andan hemen önceki mesajlar;
+    local: kicklog'a gitmeden yalnızca botun kayıtları ve arşiv (sayfa hemen açılsın, kicklog ikinci istekle gelir)."""
     name = str(body["name"]).strip().lstrip("@")
     if not re.fullmatch(r"[\w.-]{1,50}", name):
         raise ValueError("Geçerli bir kullanıcı adı yaz")
@@ -103,33 +104,34 @@ def profile(body):
     if first:
         add(archive.messages(name, uid))
         bans = {b["id"]: _ban(b) for b in archive.bans(name)}
-    try:
-        if before is not None:  # cezadan hemen önceki mesajlar: imleç o ana konur, 2023'e kadar geriye bakılır
-            cursor = {"cursorTs": int((before + 5) * 1000)}
-        rows, nxt = kicklog.search(name, uid, cursor, pages=1 if before is not None else 2 if cursor else 4, channel=only or None)
-        rows = [{**r, "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"])} for r in rows]
-        new = archive.save_messages(rows)
-        for slug in {r["channel"] for r in rows} & set(slugs()):  # kendi kanallarındaki mesajlar kanal kaydına da eklenir
-            token = CURRENT.set(slug)
-            try:
-                db.import_messages([_imported(r) for r in rows if r["channel"] == slug])
-            finally:
-                CURRENT.reset(token)
-        add(rows)
-        if rows:
-            out["name"], uid = rows[0]["username"], uid or rows[0]["user_id"]
-        if before is None:
-            if only and nxt and rows and not new and uid and (oldest := archive.oldest(uid, only)):
-                nxt = {"cursorTs": min(nxt["cursorTs"], int(oldest * 1000))}  # bu kısım zaten arşivde: arşivin gerisinden devam
-            out["cursor"] = nxt
-        if first:
-            time.sleep(1)
-            fresh = [_ban(b) for b in kicklog.bans(name)]
-            archive.save_bans(name, fresh)
-            bans.update({b["id"]: b for b in fresh})
-            out["stats"] = kicklog.stats(name)
-    except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kayıtları ve arşiv gösterilir
-        out["errors"].append(str(e) if str(e).startswith("kicklog") else f"kicklog: {e}")
+    if not (first and body.get("local")):  # local: kicklog beklenmez
+        try:
+            if before is not None:  # cezadan hemen önceki mesajlar: imleç o ana konur, 2023'e kadar geriye bakılır
+                cursor = {"cursorTs": int((before + 5) * 1000)}
+            rows, nxt = kicklog.search(name, uid, cursor, pages=1 if before is not None else 2 if cursor else 4, channel=only or None)
+            rows = [{**r, "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"])} for r in rows]
+            new = archive.save_messages(rows)
+            for slug in {r["channel"] for r in rows} & set(slugs()):  # kendi kanallarındaki mesajlar kanal kaydına da eklenir
+                token = CURRENT.set(slug)
+                try:
+                    db.import_messages([_imported(r) for r in rows if r["channel"] == slug])
+                finally:
+                    CURRENT.reset(token)
+            add(rows)
+            if rows:
+                out["name"], uid = rows[0]["username"], uid or rows[0]["user_id"]
+            if before is None:
+                if only and nxt and rows and not new and uid and (oldest := archive.oldest(uid, only)):
+                    nxt = {"cursorTs": min(nxt["cursorTs"], int(oldest * 1000))}  # bu kısım zaten arşivde: arşivin gerisinden devam
+                out["cursor"] = nxt
+            if first:
+                time.sleep(1)
+                fresh = [_ban(b) for b in kicklog.bans(name)]
+                archive.save_bans(name, fresh)
+                bans.update({b["id"]: b for b in fresh})
+                out["stats"] = kicklog.stats(name)
+        except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kayıtları ve arşiv gösterilir
+            out["errors"].append(str(e) if str(e).startswith("kicklog") else f"kicklog: {e}")
     out["user_id"] = uid
     out["events"] += bans.values()
     out["messages"] = sorted(mine.values(), key=lambda m: m["at"], reverse=True)

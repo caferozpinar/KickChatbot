@@ -17,6 +17,7 @@ button { cursor: pointer; }
 .top { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
 .top .brand { font-weight: 700; font-size: 13px; } .top .brand span { color: var(--accent); }
 .pick { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); user-select: none; cursor: pointer; font-size: 13px; }
+.pick.auto { margin-left: auto; }
 .pick.on { color: var(--text); border-color: var(--accent); }
 .pick input { display: none; }
 .cols { flex: 1; display: flex; min-height: 0; overflow-x: auto; }
@@ -168,6 +169,29 @@ let channels = [], cols = {};  // kanal adı -> sütun
 let shown = null;
 try { shown = JSON.parse(localStorage.getItem("chat.shown")); } catch (e) {}
 const isShown = slug => !shown || shown.includes(slug);
+let auto = true;  // otomatik kaydırma: kapalıyken sütunlar yerinde durur, eski mesajlar da silinmez
+try { auto = localStorage.getItem("chat.auto") !== "0"; } catch (e) {}
+function setAuto(on) {
+  auto = on;
+  try { localStorage.setItem("chat.auto", on ? "1" : "0"); } catch (e) {}
+  if (on) Object.values(cols).forEach(c => { c.list.scrollTop = c.list.scrollHeight; c.more.hidden = true; });
+  drawTop();
+}
+let order = [], dragged = null;  // sütun sırası: kanal çipleri sürüklenerek değişir, bu tarayıcıda saklanır
+try { order = JSON.parse(localStorage.getItem("chat.order")) || []; } catch (e) {}
+const sorted = list => [...list].sort((a, b) => {
+  const i = order.indexOf(a.slug.toLowerCase()), j = order.indexOf(b.slug.toLowerCase());
+  return (i < 0) - (j < 0) || i - j;  // sırası kaydedilmemiş (yeni) kanallar sona, panel sırasıyla
+});
+function move(from, to) {
+  if (from === to) return;
+  const list = channels.map(c => c.slug.toLowerCase()).filter(x => x !== from);
+  list.splice(list.indexOf(to) + (channels.findIndex(c => c.slug.toLowerCase() === from) < channels.findIndex(c => c.slug.toLowerCase() === to)), 0, from);
+  order = list;
+  try { localStorage.setItem("chat.order", JSON.stringify(order)); } catch (e) {}
+  channels = sorted(channels);
+  layout();
+}
 
 const watchOn = ch => channels.find(c => c.slug.toLowerCase() === ch.toLowerCase())?.watch;  // izleme modu: moderasyon düğmeleri yok
 const crossOn = ch => channels.find(c => c.slug.toLowerCase() === ch.toLowerCase())?.cross_ban;
@@ -269,7 +293,7 @@ function column(c) {
   const col = { el: h("div", { class: "col" }, head, list, more, composer(c.slug)), head, list, more, after: 0, hover: false };
   // Fare mesajların üstündeyken kaydırma durur: tıklamak üzere olduğun mesaj yerinden kaçmasın.
   list.addEventListener("mouseenter", () => col.hover = true);
-  list.addEventListener("mouseleave", () => { col.hover = false; if (!more.hidden) { list.scrollTop = list.scrollHeight; more.hidden = true; } });
+  list.addEventListener("mouseleave", () => { col.hover = false; if (auto && !more.hidden) { list.scrollTop = list.scrollHeight; more.hidden = true; } });
   list.addEventListener("scroll", () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 30) more.hidden = true; });
   api("/api/badges?ch=" + encodeURIComponent(slug)).then(b => { subBadges[slug] = b; }).catch(() => {});
   // Bot bu kanalda çalışmıyorken yazılanlar kicklog'dan çekilip kayda eklenir; eklendiyse sütun baştan yüklenir.
@@ -292,13 +316,19 @@ function drawTop() {
   $("top").replaceChildren(...[h("span", { class: "brand" }, "kick", h("span", null, "-bot"), " chat"),
     ...channels.map(c => {
       const s = c.slug.toLowerCase();
-      return h("label", { class: "pick" + (isShown(s) ? " on" : "") },
+      return h("label", { class: "pick" + (isShown(s) ? " on" : ""), draggable: "true", title: "Sırayı değiştirmek için sürükle",
+          ondragstart: e => { dragged = s; e.dataTransfer.effectAllowed = "move"; },
+          ondragover: e => { if (dragged) e.preventDefault(); },
+          ondrop: e => { e.preventDefault(); const d = dragged; dragged = null; if (d) move(d, s); },
+          ondragend: () => { dragged = null; } },
         h("input", { type: "checkbox", checked: isShown(s), onchange: e => {
           shown = channels.map(x => x.slug.toLowerCase()).filter(x => x === s ? e.target.checked : isShown(x));
           try { localStorage.setItem("chat.shown", JSON.stringify(shown)); } catch (e) {}
           layout();
         } }), c.slug);
     }),
+    h("label", { class: "pick auto" + (auto ? " on" : ""), title: "Kapalıyken yeni mesaj gelse de chat kaymaz" },
+      h("input", { type: "checkbox", checked: auto, onchange: e => setAuto(e.target.checked) }), "Otomatik kaydır"),
     ]);
 }
 
@@ -337,8 +367,8 @@ async function pullOnce(slug, col) {
   if (!col.after) col.list.replaceChildren();
   col.list.append(...r.messages.map(m => lineEl(slug, m)));
   col.after = col.after ? r.messages[r.messages.length - 1].seq : r.max;  // ilk yükleme zamana göre sıralı: kaldığı yer en büyük sıra
-  if (!col.hover) while (col.list.children.length > MAX) col.list.firstChild.remove();
-  if (atBottom && !col.hover) col.list.scrollTop = col.list.scrollHeight;
+  if (!col.hover && auto) while (col.list.children.length > MAX) col.list.firstChild.remove();
+  if (atBottom && !col.hover && auto) col.list.scrollTop = col.list.scrollHeight;
   else col.more.hidden = false;
 }
 
@@ -364,7 +394,7 @@ async function refreshChannels() {
     const next = await api("/api/channels");
     misses = 0;
     const changed = JSON.stringify(next.map(c => c.slug)) !== JSON.stringify(channels.map(c => c.slug));
-    channels = next;
+    channels = sorted(next);
     if (changed) layout(); else { drawTop(); channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).forEach(drawHead); }
   } catch (e) { if (e instanceof TypeError) gone(); }
 }
@@ -386,7 +416,7 @@ function gone() {
   await refreshChannels();
   layout();
   await tick();
-  setInterval(tick, 1000);
+  setInterval(tick, 400);
   setInterval(refreshChannels, 5000);
 })();
 </script>

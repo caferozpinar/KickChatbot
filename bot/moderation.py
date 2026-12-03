@@ -220,11 +220,18 @@ def mod_event(ev):
                     [{**r, "content": f"[{src}] {r['content']}"} for r in rows], "open"))
 
 
-def handle(ev):
+def store(ev):
+    """Mesajı kaydeder (chat penceresinde hemen görünsün). False dönerse mesaj daha önce gelmiştir."""
+    s = ev["sender"]
+    return db.add_message(ev["message_id"], s["user_id"], s["username"], ev["content"],
+                          rules.is_exempt(ev, CFG["exempt_badges"]), identity(s.get("identity")))
+
+
+def handle(ev, stored=False):
     sender, text, mid = ev["sender"], ev["content"], ev["message_id"]
     uid, name = sender["user_id"], sender["username"]
     exempt = rules.is_exempt(ev, CFG["exempt_badges"])
-    if not db.add_message(mid, uid, name, text, exempt, identity(sender.get("identity"))):
+    if not stored and not store(ev):
         return
     db.clear_status(uid)
     if not STATE["running"]:  # durdurulmuş kanalın mesajları yalnızca kaydedilir (chat penceresi için)
