@@ -282,6 +282,9 @@ class Handle(unittest.TestCase):
                               "duration": 2, "expires_at": "2099-01-01T00:00:00+00:00"})
         by = {u["user_id"]: u for u in db.users()}
         self.assertEqual((by[5]["state"], by[4]["state"], by[4]["until"]), ("ban", "timeout", 4070908800))
+        ids = lambda f: {u["user_id"] for u in db.users("", f)}
+        self.assertEqual((ids("banned"), ids("timeout"), ids("bans") >= {5}, ids("timeouts") >= {4}), ({5}, {4}, True, True))
+        self.assertNotIn(5, ids("timeout"))
         moderation.handle(event("selam", uid=5))  # yazabiliyorsa banı kalkmıştır
         self.assertIsNone({u["user_id"]: u for u in db.users()}[5]["state"])
 

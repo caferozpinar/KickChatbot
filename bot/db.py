@@ -182,17 +182,24 @@ def _like(name):
     return "%" + name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def users(name=""):
-    """Kullanıcı başına özet: kaç mesajı silindi, kaç timeout ve ban yedi, güncel ihlal sayacı. En son olay başta."""
+USER_FILTERS = {  # Kullanıcılar sayfasındaki filtre: anahtar -> koşul
+    "": "1", "banned": "state = 'ban'", "timeout": "state = 'timeout' AND until > CAST(strftime('%s','now') AS REAL)",
+    "bans": "bans > 0", "timeouts": "timeouts > 0", "deleted": "deleted > 0", "strikes": "strikes > 0"}
+
+
+def users(name="", kind=""):
+    """Kullanıcı başına özet: kaç mesajı silindi, kaç timeout ve ban yedi, güncel ihlal sayacı. En son olay başta.
+    kind: USER_FILTERS anahtarlarından biri."""
     decay()
-    return _q("""
+    return _q(f"""SELECT * FROM (
         SELECT v.user_id, MAX(v.username) username, MAX(v.at) last,
                SUM(v.action IN ('delete', 'sil') OR (v.rule IN ('blacklist', 'bot') AND v.action IN ('timeout', 'ban'))) deleted,
                SUM(v.action = 'timeout') timeouts, SUM(v.action = 'ban') bans,
                COALESCE((SELECT c.count FROM counters c WHERE c.user_id = v.user_id AND c.rule = 'blacklist'), 0) strikes,
                (SELECT s.state FROM status s WHERE s.user_id = v.user_id) state,
                (SELECT s.until FROM status s WHERE s.user_id = v.user_id) until
-        FROM violations v GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\' ORDER BY last DESC LIMIT 500""", _like(name))
+        FROM violations v GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\'
+        ) WHERE {USER_FILTERS[kind]} ORDER BY last DESC LIMIT 500""", _like(name))
 
 
 def violations(n, status=None):

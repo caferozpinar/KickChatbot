@@ -177,7 +177,7 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["crossban", "Cross ban"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["chat", "Chat"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"], ["aktar", "Ayar aktarma"]];
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
-let userQuery = "", leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
+let userQuery = "", userFilter = "", leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
@@ -759,8 +759,11 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       : h("span", { class: "zero" }, "—");
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: userQuery,
       onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; render(); } } });
+    const filter = h("select", { title: "Filtre", style: "width:auto", onchange: e => { userFilter = e.target.value; users = null; render(); } },
+      [["", "Hepsi"], ["banned", "Şu an banlı"], ["timeout", "Şu an timeout'ta"], ["bans", "Ban yemiş"], ["timeouts", "Timeout yemiş"],
+       ["deleted", "Mesajı silinmiş"], ["strikes", "İhlal sayacı olan"]].map(([k, l]) => h("option", { value: k, selected: k === userFilter }, l)));
     return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca kullanıcının bütün kanallardaki geçmişi açılır. Liste seçili kanala aittir."),
-      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
+      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search), filter,
         h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; render(); } }, "Ara"),
         userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; render(); } }, "Temizle"))),
       users.length ? card(null, h("table", { class: "usertable fixed" },
@@ -777,7 +780,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
               if (!confirm(`${u.username} kullanıcısının ihlal sayacı sıfırlansın mı? (Geçmiş kayıtlar silinmez.)`)) return;
               try { await api("/api/action", { action: "reset_user", user_id: u.user_id }); await loadUsers(); } catch (e) { toast(e.message, true); } } }, "Sayacı sıfırla") : null)),
           ]))))
-        : h("div", { class: "empty" }, userQuery ? "Bu isimde kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
+        : h("div", { class: "empty" }, userQuery || userFilter ? "Bu aramaya uyan kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
       h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
   },
   profil() { return [profFrame]; },
@@ -968,7 +971,7 @@ async function loadLogs(before) {
   } catch (e) { toast(e.message, true); }
 }
 async function loadUsers() {
-  try { users = await api("/api/users?q=" + encodeURIComponent(userQuery)); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
+  try { users = await api("/api/users?q=" + encodeURIComponent(userQuery) + "&f=" + userFilter); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
 }
 async function loadItems() {
   try {
