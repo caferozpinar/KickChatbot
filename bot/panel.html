@@ -108,6 +108,44 @@ table.usertable.fixed { table-layout: fixed; } table.usertable.fixed th, table.u
 .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
 .tabs button { border: 1px solid var(--line); background: none; color: var(--muted); padding: 6px 14px; border-radius: 99px; cursor: pointer; }
 .tabs button.on { color: var(--text); border-color: var(--accent); }
+/* Kullanıcı geçmişi: her kanalın kendi rengi var; kenar çubuğunda ve zaman akışında aynı renk, kanalı bir bakışta ayırır. */
+.pf-search { display: flex; gap: 8px; max-width: 640px; margin-bottom: 18px; }
+.pf-search input { flex: 1; font-size: 16px; padding: 10px 14px; }
+.pf-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 4px; }
+.pf-who h1 { margin: 0; font-size: 28px; letter-spacing: -.01em; }
+.pf-who a { color: var(--muted); font-size: 13px; }
+.pf-facts { display: flex; flex-wrap: wrap; gap: 4px 22px; color: var(--muted); margin-bottom: 18px; font-variant-numeric: tabular-nums; }
+.pf-facts b { color: var(--text); font-size: 17px; margin-right: 5px; } .pf-facts .bad b { color: var(--danger); } .pf-facts .warn b { color: var(--warn); }
+.pf { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pf-rail { scrollbar-color: var(--line) transparent; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
+.pf-ch { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 2px 10px; width: 100%; text-align: left; background: none; border: 0; color: var(--text);
+  padding: 8px 8px 8px 0; border-radius: 6px; cursor: pointer; font: inherit; }
+.pf-ch:hover { background: var(--raised); } .pf-ch.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.pf-ch .bar { grid-row: 1 / 3; border-radius: 2px; background: var(--c, var(--muted)); }
+.pf-ch .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-ch .nm small { color: var(--accent); font-weight: 500; margin-left: 6px; }
+.pf-ch .ct { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.pf-ch .sub { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; color: var(--muted); }
+.pf-ch .sub .del { color: var(--danger); }
+.pf-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.pf-tools .tabs { margin: 0; } .pf-tools input { flex: 1; min-width: 160px; }
+.pf-feed { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.pf-day { position: sticky; top: 64px; z-index: 1; padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--raised); border-bottom: 1px solid var(--line); }
+.pf-row { display: grid; grid-template-columns: 44px 120px minmax(0, 1fr); gap: 12px; padding: 5px 14px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.pf-row:last-child { border-bottom: 0; }
+.pf-row .t { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pf-row .c { font-size: 12px; font-weight: 600; color: var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.pf-row .m { overflow-wrap: anywhere; } .pf-row .m img { height: 22px; vertical-align: middle; }
+.pf-day:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.pf-row.gone { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.pf-row.gone .m { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.pf-row.gone .m::after { content: "silindi"; text-decoration: none; display: inline-block; margin-left: 8px; font-size: 11px; color: var(--danger); }
+.pf-row.ev { background: color-mix(in srgb, var(--k) 10%, transparent); box-shadow: inset 3px 0 0 var(--k); }
+.pf-row.ev .m b { color: var(--k); } .pf-row.ev .m span { color: var(--muted); font-size: 12px; margin-left: 8px; }
+.pf-more { display: flex; justify-content: center; gap: 8px; padding: 12px; }
+.pf-note { color: var(--warn); font-size: 12px; margin-bottom: 10px; }
+@media (max-width: 900px) { .pf { grid-template-columns: 1fr; } .pf-rail { position: static; max-height: 260px; } }
+@media (max-width: 560px) { .pf-row { grid-template-columns: 44px minmax(0, 1fr); } .pf-row .c { grid-column: 2; } .pf-row .m { grid-column: 1 / -1; } }
 .item-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line); text-transform: uppercase; letter-spacing: .4px; }
 .tag.open { color: var(--warn); border-color: var(--warn); }
@@ -173,10 +211,10 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 <script>
 "use strict";
 // Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
-const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["chat", "Chat"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"], ["aktar", "Ayar aktarma"]];
+const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["chat", "Chat"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"], ["aktar", "Ayar aktarma"]];
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
-let userQuery = "", hist = null, leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
+let userQuery = "", leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
@@ -393,7 +431,7 @@ async function selectChannel(slug) {
   if (isDirty() && !confirm("Kaydedilmemiş değişiklikler var. Kanal değişirse kaybolacak. Devam edilsin mi?")) return render();
   try {
     await api("/api/select", { slug });
-    cfg = null; saved = ""; users = null; hist = null; logs = null; itemsKey = "";
+    cfg = null; saved = ""; users = null; logs = null; itemsKey = "";
     await poll(); render(); if (page === "inceleme") loadItems();
     toast(`${slug} kanalı seçildi`);
   } catch (e) { toast(e.message, true); render(); }
@@ -488,6 +526,11 @@ const VIEWS = {
         toggle("dry_run", "Yazdırma modu", "Açıkken bot hiçbir mesajı silmez, kimseyi susturmaz; yalnızca ne yapacağını kaydeder. Kayıtlar ayrı bir deneme defterine gider."),
         h("div", { style: "margin-top:14px" }, toggle("watch", "İzleme modu", "Bu kanalda moderatör değilsen aç. Bot burada hiçbir işlem yapmaz (kural, komut, duyuru yok); chat'i, moderatörlerin ban, timeout ve silmelerini kaydeder. Burada görülen reklam botları, Reklam botları sayfasında \"ağa katıl\" açık olan kanallarında banlanır.")),
         h("div", { style: "margin-top:14px" }, toggle("cross_ban", "Cross ban'e katıl", "Açıksa bu kanalda \"Cross ban\" düğmesi çıkar ve başka bir kanaldan atılan cross ban bu kanalda da uygulanır. Yalnızca cross ban'e katılan kanallar arasında geçerlidir; normal ban, timeout ve silme kanalda kalır."))),
+      card("Bilgisayar açılınca",
+        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: status.autostart, onchange: async e => {
+            try { await api("/api/autostart", { on: e.target.checked }); status.autostart = e.target.checked; toast(e.target.checked ? "Bot bilgisayar açılınca başlayacak" : "Otomatik başlatma kapatıldı"); }
+            catch (err) { e.target.checked = !e.target.checked; toast(err.message, true); } } }),
+          h("span", null, h("b", null, "Otomatik başlat"), h("span", { class: "hint" }, "Bütün kanallar için ortaktır ve hemen uygulanır (Kaydet gerekmez). Bot arka planda açılır, panel açılmaz; görmek için uygulamayı her zamanki gibi aç. Son çalışan kanallar kendiliğinden başlar.")))),
       card("Kanallar",
         h("p", { class: "hint", style: "margin-top:-6px" }, "Bot bütün kanallarda aynı anda çalışır. Her kanalın ayarları, kayıtları ve Başlat/Durdur düğmesi ayrıdır; panel seçili kanalı gösterir. Başka bir kanalda kullanmak için o kanalda moderatör olmalısın. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar."),
         h("div", { class: "msgs" }, cfg.channels.map((c, i) => h("label", { class: "msg", style: "cursor:pointer;align-items:center" },
@@ -752,45 +795,102 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       : u.state === "timeout" && u.until > Date.now() / 1000 ? h("span", { class: "act timeout", title: "Bitiş: " + when(u.until) }, "Timeout · " + short(u.until))
       : h("span", { class: "zero" }, "—");
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: userQuery,
-      onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; hist = null; render(); } } });
-    const detail = u => h("tr", null, h("td", { colspan: 8, class: "detail" },
-      h("h4", null, "Olaylar"),
-      h("div", { class: "card log" }, hist.violations.length ? hist.violations.map(v => {
-        const text = v.evidence.filter(m => m.user_id === v.user_id).map(m => m.content).join(" / ");
-        return h("div", { class: "log-row" },
-          h("div", { class: "when" }, when(v.at)),
-          h("div", { class: "head" }, h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
-            h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
-          text && h("div", { class: "text" }, text));
-      }) : h("div", { class: "empty" }, "Olay yok.")),
-      h("h4", null, `Bu kanaldaki mesajları (${hist.messages.length}) `,
-        h("button", { class: "btn small", disabled: hist.kl?.busy, title: "kicklog.com'dan bu kanaldaki daha eski mesajlarını çekip buraya ekler (en çok 1000)", onclick: () => kicklog(true) }, "Daha eskileri çek")),
-      h("div", { class: "card log scroll" }, hist.messages.length ? hist.messages.map(m => h("div", { class: "log-row" },
-        h("div", { class: "when" }, when(m.at) + (m.imported ? " · kicklog" : "")), h("div", { class: "head" }, h("span", null, m.content))))
-        : h("div", { class: "empty" }, "Kayıtlı mesaj yok.")),
-      h("h4", null, "Diğer kanallar"),
-      h("div", { class: "card log scroll" }, ...othersView(hist.kl, when))));
-    return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca olayları ve bütün mesajları altında açılır. Veriler seçili kanala aittir."),
+      onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; render(); } } });
+    return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca kullanıcının bütün kanallardaki geçmişi açılır. Liste seçili kanala aittir."),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
-        h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; hist = null; render(); } }, "Ara"),
-        userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; hist = null; render(); } }, "Temizle"))),
+        h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; render(); } }, "Ara"),
+        userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; render(); } }, "Temizle"))),
       users.length ? card(null, h("table", { class: "usertable fixed" },
         h("colgroup", null, ["", "175px", "80px", "70px", "50px", "90px", "120px", "140px"].map(w => h("col", w ? { style: "width:" + w } : null))),
         h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", null, "Durum"), h("th", { class: "n", title: "Silinen mesaj sayısı" }, "Silinen"), h("th", { class: "n" }, "Timeout"),
           h("th", { class: "n" }, "Ban"), h("th", { class: "n" }, "İhlal sayacı"), h("th", null, "Son olay"), h("th", null, ""))),
-        h("tbody", null, users.flatMap(u => [h("tr", { class: hist && hist.id === u.user_id ? "open" : "" },
+        h("tbody", null, users.flatMap(u => [h("tr", null,
           h("td", { title: u.username }, h("b", null, u.username)), h("td", null, state(u)),
           num(u.deleted), num(u.timeouts, true), num(u.bans, true), num(u.strikes),
           h("td", { class: "hint" }, when(u.last)),
           h("td", { style: "white-space:nowrap;text-align:right" },
-            h("button", { class: "btn small", onclick: () => hist && hist.id === u.user_id ? (hist = null, render()) : openUser(u.user_id, u.username) },
-              hist && hist.id === u.user_id ? "Kapat" : "Detay"), " ",
+            h("button", { class: "btn small", onclick: () => openUser(u.user_id, u.username) }, "Detay"), " ",
             u.strikes ? h("button", { class: "btn small", onclick: async () => {
               if (!confirm(`${u.username} kullanıcısının ihlal sayacı sıfırlansın mı? (Geçmiş kayıtlar silinmez.)`)) return;
               try { await api("/api/action", { action: "reset_user", user_id: u.user_id }); await loadUsers(); } catch (e) { toast(e.message, true); } } }, "Sayacı sıfırla") : null)),
-          hist && hist.id === u.user_id ? detail(u) : null]))))
+          ]))))
         : h("div", { class: "empty" }, userQuery ? "Bu isimde kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
       h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
+  },
+  profil() {
+    const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adı (ör. charasy)", value: prof?.name || "",
+      onkeydown: e => e.key === "Enter" && loadProfile(search.value) });
+    const top = h("div", { class: "pf-search" }, search, h("button", { class: "btn primary", disabled: prof?.busy, onclick: () => loadProfile(search.value) }, "Geçmişi getir"));
+    if (!prof?.data) return [...head("Kullanıcı geçmişi", "Bir kullanıcının bütün kanallardaki mesajları, silinen mesajları, ban ve timeout'ları. Botun kendi kayıtları ile kicklog.com birlikte taranır."), top,
+      prof && h("div", { class: "empty" }, prof.error || `${prof.name}: kicklog.com ve kayıtlar taranıyor, birkaç saniye sürer…`)];
+    const d = prof.data, mine = new Set(d.channels), chans = {};
+    const ch = c => chans[c] ??= { name: c, msgs: 0, del: 0, bans: 0, tos: 0, active: false, last: 0 };
+    d.messages.forEach(m => { const x = ch(m.channel); x.msgs++; x.del += m.deleted ? 1 : 0; x.last = Math.max(x.last, m.at); });
+    d.events.forEach(e => { const x = ch(e.channel); x.last = Math.max(x.last, e.at);
+      if (e.source === "kicklog") { e.kind === "ban" ? x.bans++ : x.tos++; x.active ||= e.status === "active"; } });
+    const list = Object.values(chans).sort((a, b) => b.last - a.last);
+    const st = d.stats || {}, deleted = d.messages.filter(m => m.deleted).length;
+    const pick = c => { prof.channel = c; prof.shown = 300; if (c && !(c in prof.cursors)) { prof.cursors[c] = null; loadProfile(prof.name, true, c); } else render(); };
+    const rail = h("div", { class: "pf-rail" },
+      h("button", { class: "pf-ch" + (!prof.channel ? " on" : ""), onclick: () => pick("") },
+        h("span", { class: "bar", style: "--c:var(--text)" }), h("span", { class: "nm" }, "Bütün kanallar"), h("span", { class: "ct" }, d.messages.length)),
+      list.map(c => h("button", { class: "pf-ch" + (prof.channel === c.name ? " on" : ""), style: `--c:${chColor(c.name)}`, onclick: () => pick(c.name) },
+        h("span", { class: "bar" }), h("span", { class: "nm", title: c.name }, c.name, mine.has(c.name) && h("small", null, "senin")), h("span", { class: "ct" }, c.msgs || ""),
+        (c.del || c.bans || c.tos) ? h("span", { class: "sub" },
+          c.del ? h("span", { class: "del" }, `${c.del} silinen`) : null,
+          c.tos ? h("span", { class: "act timeout" }, `${c.tos} timeout`) : null,
+          c.bans ? h("span", { class: "act ban" }, c.active ? "banlı" : `${c.bans} ban`) : null,
+          !c.bans && c.active ? h("span", { class: "act timeout" }, "şu an timeout'ta") : null) : null)));
+    const VIEW = [["all", "Hepsi"], ["msgs", "Mesajlar"], ["deleted", `Silinenler (${deleted})`], ["events", "Ban ve timeout"]];
+    const feed = h("div", { class: "pf-feed" });
+    const day = t => new Date(t * 1000).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const evText = e => e.source === "kicklog"
+      ? [h("b", null, e.kind === "ban" ? "Ban" : `Timeout ${span(e.minutes || 0)}`),
+         h("span", null, [e.by && `${e.by} attı`, BAN_STATE[e.status] || e.status, e.unbanned_by && `kaldıran: ${e.unbanned_by}`, e.reason && `sebep: ${e.reason}`].filter(Boolean).join(", "))]
+      : [h("b", null, ACTIONS[e.kind] || e.kind), h("span", null, [RULES[e.rule] || e.rule, e.detail, "botun kaydı"].filter(Boolean).join(", "))];
+    const draw = () => {
+      const q = prof.q.toLocaleLowerCase("tr");
+      const all = [
+        ...(prof.view === "events" ? [] : d.messages.filter(m => prof.view !== "deleted" || m.deleted).map(m => ({ ...m, ev: false }))),
+        ...(prof.view === "msgs" || prof.view === "deleted" ? [] : d.events.filter(e => prof.view !== "events" || ["ban", "timeout", "delete"].includes(e.kind)).map(e => ({ ...e, ev: true })))]
+        .filter(x => (!prof.channel || x.channel === prof.channel) && (!q || [x.content, x.by, x.detail, x.channel].some(v => v && v.toLocaleLowerCase("tr").includes(q))))
+        .sort((a, b) => b.at - a.at);
+      const rows = []; let last = "";
+      for (const x of all.slice(0, prof.shown)) {
+        const dk = day(x.at);
+        if (dk !== last) rows.push(h("div", { class: "pf-day" }, last = dk));
+        const kind = x.kind === "ban" ? "var(--danger)" : x.kind === "timeout" ? "var(--warn)" : "var(--muted)";
+        rows.push(h("div", { class: "pf-row" + (x.ev ? " ev" : x.deleted ? " gone" : ""), style: `--c:${chColor(x.channel)};--k:${kind}` },
+          h("span", { class: "t", title: new Date(x.at * 1000).toLocaleString("tr-TR") }, clock(x.at)),
+          h("span", { class: "c", title: `Yalnızca ${x.channel}`, onclick: () => pick(x.channel) }, x.channel),
+          h("span", { class: "m" }, ...(x.ev ? evText(x) : x.content.split(/(\[emote:\d+:[^\]]*\])/).map(t => { const e = t.match(/^\[emote:(\d+):([^\]]*)\]$/); return e ? emoteImg(e[1], e[2]) : t; })))));
+      }
+      if (!rows.length) rows.push(h("div", { class: "empty", style: "border:0" }, q ? "Aramaya uyan bir şey yok." : "Burada gösterilecek bir şey yok."));
+      const more = all.length - prof.shown, cursor = !prof.busy && prof.cursors[prof.channel];
+      feed.replaceChildren(...rows, (more > 0 || cursor) ? h("div", { class: "pf-more" },
+        more > 0 && h("button", { class: "btn", onclick: () => { prof.shown += 300; draw(); } }, `${more} kayıt daha göster`),
+        cursor && h("button", { class: "btn", disabled: prof.busy, onclick: () => loadProfile(prof.name, true, prof.channel) }, "Kicklog'dan daha eski mesajları getir"))
+        : prof.busy ? h("div", { class: "pf-more hint" }, "kicklog.com'dan getiriliyor…") : null);
+    };
+    draw();
+    return [top,
+      h("div", { class: "pf-who" }, h("h1", null, d.name), h("a", { href: "https://kick.com/" + d.name.toLowerCase(), target: "_blank", rel: "noopener" }, "Kick profili"),
+        h("a", { href: "https://kicklog.com/user/" + d.name.toLowerCase(), target: "_blank", rel: "noopener" }, "kicklog.com")),
+      h("div", { class: "pf-facts" },
+        h("span", null, h("b", null, d.messages.length), "mesaj yüklendi"),
+        h("span", null, h("b", null, list.length), "kanal"),
+        h("span", { class: deleted ? "bad" : "" }, h("b", null, deleted), "silinen mesaj"),
+        h("span", { class: st.timeouts ? "warn" : "" }, h("b", null, st.timeouts ?? "?"), "timeout"),
+        h("span", { class: st.permanent ? "bad" : "" }, h("b", null, st.permanent ?? "?"), "ban"),
+        st.active_now ? h("span", { class: "bad" }, h("b", null, st.active_now), "kanalda şu an cezalı") : null),
+      d.errors.map(e => h("div", { class: "pf-note" }, e + " · yalnızca botun kendi kayıtları gösteriliyor")),
+      h("div", { class: "pf" }, rail,
+        h("div", null,
+          h("div", { class: "pf-tools" },
+            h("div", { class: "tabs" }, VIEW.map(([k, t]) => h("button", { class: prof.view === k ? "on" : "", onclick: () => { prof.view = k; prof.shown = 300; render(); } }, t))),
+            h("input", { type: "text", placeholder: "Mesajlarda ara", value: prof.q, oninput: e => { prof.q = e.target.value; prof.shown = 300; draw(); } })),
+          feed))];
   },
   aktar() {
     const box = (path, on, onchange) => h("input", { type: "checkbox", checked: on, onchange });
@@ -949,7 +1049,7 @@ function render() {
     h("span", { class: "pill " + (status.live ? "ok" : "") }, status.live == null ? "Yayın: bilinmiyor" : status.live ? "Yayın açık" : "Yayın kapalı"),
     h("span", { class: "pill " + (JSON.parse(saved).dry_run ? "warn" : "ok") }, JSON.parse(saved).dry_run ? "Yazdırma modu" : "Gerçek mod"));
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
-  document.body.classList.toggle("wide", page === "chat");
+  document.body.classList.toggle("wide", page === "chat" || page === "profil");
   if (!(page === "chat" && $("main").contains(chatFrame))) $("main").replaceChildren(...VIEWS[page]().flat(3).filter(Boolean));
   markDirty();
 }
@@ -967,7 +1067,7 @@ async function openPinned() {
     w.document.body.append(h("iframe", { src: location.origin + "/chat?pip=1", style: "border:0;width:100vw;height:100vh;display:block" }));
   } catch (e) { toast("Üstte açılamadı: " + e.message, true); }
 }
-function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; hist = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
+function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
 let logs = null, logQuery = "", logMore = false;
 async function loadLogs(before) {
   try {
@@ -1005,38 +1105,31 @@ function showNotes(notes) {
     } else toast(`${title}: ${n.text}`);
   }
 }
-async function openUser(id, name) {
-  if (page !== "kullanici") go("kullanici", name);  // listede olmayabilir: isimle aranır
-  try { hist = { id, name, ...await api("/api/user?id=" + id) }; render(); kicklog(false); } catch (e) { toast(e.message, true); }
-}
-// Detay açılınca kicklog'dan bu kanaldaki son mesajlar eklenir ve diğer kanallardaki durum gelir; all: daha eskileri çek.
-async function kicklog(all) {
-  const id = hist.id;
-  hist.kl = { ...hist.kl, busy: true }; render();
-  let kl;
-  try {
-    const r = await api("/api/kicklog", { user_id: id, username: hist.name, all, others: !all });
-    if (all) toast(`Kicklog: ${r.fetched} mesaj bulundu, ${r.added} yeni mesaj eklendi`);
-    const fresh = await api("/api/user?id=" + id);
-    if (hist?.id === id) Object.assign(hist, fresh);
-    kl = { others: r.others || hist?.kl?.others };
-  } catch (e) { kl = { others: hist?.kl?.others, error: e.message }; }
-  if (hist?.id === id) { hist.kl = kl; render(); }
-}
+function openUser(id, name) { go("profil"); loadProfile(name); }
+// ---- kullanıcı geçmişi
+let prof = null;  // {name, busy, data, channel, view, q, shown, error}
 const BAN_STATE = { active: "sürüyor", removed: "kaldırıldı", expired: "süresi doldu" };
 const span = d => d >= 1440 ? Math.round(d / 1440) + " gün" : d >= 60 ? Math.round(d / 60) + " saat" : d + " dk";
-function othersView(kl, when) {
-  if (!kl || kl.busy && !kl.others) return [h("div", { class: "empty" }, "kicklog.com'dan bakılıyor…")];
-  if (!kl.others) return [h("div", { class: "empty" }, kl.error || "Bilgi yok.")];
-  if (!kl.others.channels.length) return [h("div", { class: "empty" }, `Başka kanalda mesajı ya da cezası görünmüyor (son ${kl.others.scanned} mesajına bakıldı).`)];
-  return [h("div", { class: "hint", style: "padding:6px 10px" }, `kicklog.com · mesaj sayıları son ${kl.others.scanned} mesajından`, kl.error && ` · ${kl.error}`),
-    ...kl.others.channels.map(c => h("div", { class: "log-row" },
-      h("div", { class: "when" }, c.last ? when(Date.parse(c.last) / 1000) : ""),
-      h("div", { class: "head" }, h("a", { href: "https://kick.com/" + c.channel, target: "_blank", rel: "noopener" }, h("b", null, c.channel)),
-        h("span", { class: "meta" }, c.messages ? `${c.messages} mesaj` : "mesajı görünmüyor"),
-        ...c.bans.map(b => h("span", { class: "act " + (b.permanent ? "ban" : "timeout"), title: [b.reason, b.unbanned_by && "kaldıran: " + b.unbanned_by].filter(Boolean).join(" · ") },
-          `${b.permanent ? "Ban" : "Timeout " + span(b.duration)} · ${b.banned_by || "?"} · ${when(Date.parse(b.createdAt) / 1000)} · ${BAN_STATE[b.ban_status] || b.ban_status || ""}`))),
-      c.sample.length > 0 && h("details", null, h("summary", { class: "meta" }, "Son mesajları"), ...c.sample.map(t => h("div", { class: "text" }, t)))))];
+// Kanal adından sabit bir renk: aynı kanal her yerde aynı renkte görünür.
+const chColor = ch => { let x = 0; for (const c of ch) x = (x * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${x % 360} 70% 66%)`; };
+// more: daha eskileri getir; channel: o kanalın mesajlarını ayrıca çek (genel aramada her kanaldan az mesaj gelir).
+async function loadProfile(name, more, channel = "") {
+  name = (name || "").trim().replace(/^@/, "");
+  if (!name) return;
+  if (!more) prof = { name, busy: true, view: "all", q: "", channel: "", shown: 300, cursors: {} };
+  else prof.busy = true;
+  render();
+  try {
+    const r = await api("/api/profile", { name, channel, user_id: prof.data?.user_id ?? null, cursor: more ? prof.cursors[channel] ?? null : null });
+    if (prof?.name !== name) return;
+    if (more) {
+      const seen = new Set(prof.data.messages.map(m => m.id));
+      prof.data.messages = prof.data.messages.concat(r.messages.filter(m => !seen.has(m.id))).sort((a, b) => b.at - a.at);
+      prof.data.errors = r.errors;
+    } else prof.data = r;
+    prof.cursors[channel] = r.cursor;
+  } catch (e) { if (prof?.name === name) prof.error = e.message; }
+  if (prof?.name === name) { prof.busy = false; render(); }
 }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });

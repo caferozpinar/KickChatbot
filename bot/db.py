@@ -207,10 +207,16 @@ def log_page(before=None, name="", n=100):
               before or 2**62, _like(name), n)
 
 
+def find_user(name):
+    """Bu kanalda bu adla yazmış kullanıcının kimliği ve adı; yoksa None."""
+    rows = _q("SELECT user_id, username FROM messages WHERE username=? COLLATE NOCASE ORDER BY rowid DESC LIMIT 1", name)
+    return dict(rows[0]) if rows else None
+
+
 def history(user_id):
     """Kullanıcının tüm ihlal kayıtları (kanıt mesajlarıyla) ve mesaj geçmişi. Sayaç sıfırlansa da silinmez."""
     return {"violations": _q("SELECT * FROM violations WHERE user_id=? ORDER BY id DESC", user_id),
-            "messages": _q("SELECT at, content, imported FROM messages WHERE user_id=? ORDER BY at DESC", user_id)}
+            "messages": _q("SELECT id, at, content, imported, deleted FROM messages WHERE user_id=? ORDER BY at DESC", user_id)}
 
 
 def violation(vid):

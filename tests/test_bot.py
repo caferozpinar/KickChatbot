@@ -544,6 +544,23 @@ class Handle(unittest.TestCase):
         self.assertEqual(out["scanned"], 2)                                # bu kanal ve başka kullanıcı sayılmaz
         self.assertEqual([(c["channel"], c["messages"], len(c["bans"])) for c in out["channels"]], [("a", 2, 0), ("c", 0, 1)])
 
+    def test_profile(self, llm, kick):
+        db.add_message("m1", 90, "Eski", "selam", False)
+        db.mark_deleted("m1")                                              # botun gördüğü silme
+        msg = lambda mid, ch, gone=False: {"kick_message_id": mid, "sender": {"id": 90, "username": "Eski"}, "content": "x",
+                                           "createdAt": "2026-12-01T10:00:00Z", "channel_slug": ch, "is_deleted": gone}
+        search = {"success": True, "results": [msg("m1", "test"), msg("m2", "a", True)], "pagination": {"hasNext": False}}
+        ban = {"channel_slug": "c", "banned_by": "BotRix", "permanent": False, "duration": 60, "ban_status": "expired", "createdAt": "2026-11-01T00:00:00Z"}
+        with mock.patch("bot.kicklog._get", side_effect=[search, {"success": True, "bans": [ban], "totalPages": 1}, {"success": True, "stats": {"timeouts": 1}}]), \
+                mock.patch("bot.kicklog.time.sleep"), mock.patch("bot.panel.time.sleep"):
+            out = panel.profile({"name": "@eski"})
+        self.assertEqual(out["user_id"], 90)
+        self.assertEqual(sorted((m["id"], m["channel"], m["deleted"], m["source"]) for m in out["messages"]),
+                         [("m1", "test", True, "bot"), ("m2", "a", True, "kicklog")])  # aynı mesaj bir kez, silinme iki kaynaktan
+        self.assertEqual([(e["channel"], e["kind"], e["minutes"]) for e in out["events"]], [("c", "timeout", 60)])
+        with self.assertRaises(ValueError):
+            panel.profile({"name": "a b"})
+
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
         old["clip"] = {"enabled": True, "default_seconds": 30}          # v1.0.24-25'te kaydedilmiş
@@ -749,6 +766,19 @@ class Handle(unittest.TestCase):
             panel.run({"on": True})
         panel.run({"on": False})
         self.assertFalse(STATE["running"])
+
+
+
+class Autostart(unittest.TestCase):
+    @unittest.skipIf(__import__("os").name == "nt", "Linux masaüstü dosyası")
+    def test_desktop_file(self):
+        from bot import autostart
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(autostart, "DESKTOP", pathlib.Path(d) / "autostart" / "kick-bot.desktop"):
+            self.assertFalse(autostart.enabled())
+            autostart.set_enabled(True)
+            self.assertIn("--no-browser", autostart.DESKTOP.read_text())
+            autostart.set_enabled(False)
+            self.assertFalse(autostart.enabled())
 
 
 if __name__ == "__main__":

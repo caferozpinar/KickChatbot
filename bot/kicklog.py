@@ -25,7 +25,9 @@ def _get(path, params=None):
 
 
 def _params(**extra):
-    return {"startDate": "2020-01-01", "endDate": (datetime.date.today() + datetime.timedelta(days=1)).isoformat(), **extra}
+    # Site bitiş tarihini UTC'ye göre en çok yarın kabul ediyor; yerel tarih gece yarısından sonra bir gün ileri olur.
+    end = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=1)
+    return {"startDate": "2020-01-01", "endDate": end.isoformat(), **extra}
 
 
 def _next(data, params):
@@ -44,25 +46,46 @@ def _same(sender, username, user_id):
     return username.lower() in (str(sender.get("username", "")).lower(), str(sender.get("slug", "")).lower())
 
 
-def history(username, user_id=None, pages=2):
-    """Kullanıcının BAŞKA kanallardaki en yeni mesajları (en çok pages x 50): [{id, user_id, username, content, channel, at}].
-    user_id bilinmiyorsa (takip karşılaması) ada göre eşlenir ve kimlik sonuçtan alınır."""
-    params, out = _params(username=username), []
+def epoch(iso):
+    return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def search(username, user_id=None, cursor=None, pages=2, channel=None):
+    """Kullanıcının bütün kanallardaki mesajları, en yeni başta: ([{id, user_id, username, content, channel, at, deleted, deleted_at}], sonraki imleç ya da None).
+    user_id bilinmiyorsa ada göre eşlenir."""
+    params, out = _params(username=username, **({"channel": channel} if channel else {}), **(cursor or {})), []
     for page in range(pages):
         if page:
             time.sleep(1)
         data = _get("/search/api", params)
         out += [{"id": r["kick_message_id"], "user_id": r["sender"].get("id"), "username": r["sender"]["username"],
-                 "content": r["content"], "channel": r.get("channel_slug", ""), "at": r["createdAt"]}
-                for r in data["results"] if _same(r["sender"], username, user_id) and r.get("channel_slug", "").lower() != current()]
+                 "content": r["content"], "channel": r.get("channel_slug", ""), "at": r["createdAt"],
+                 "deleted": bool(r.get("is_deleted")), "deleted_at": r.get("deleted_at")}
+                for r in data["results"] if _same(r["sender"], username, user_id)]
         if not _next(data, params):
-            break
+            return out, None
+    return out, {k: params[k] for k in ("cursorTs", "cursorDocId") if k in params}
+
+
+def history(username, user_id=None, pages=2):
+    """Kullanıcının BAŞKA kanallardaki en yeni mesajları (en çok pages x 50)."""
+    return [r for r in search(username, user_id, pages=pages)[0] if r["channel"].lower() != current()]
+
+
+def bans(username, pages=5):
+    """Kicklog'un gördüğü ban ve timeout'lar, en yeni başta."""
+    out = []
+    for page in range(1, pages + 1):
+        data = _get(f"/user/{urllib.parse.quote(username.lower())}/bans/api", {"page": page})
+        out += data["bans"]
+        if page >= (data.get("totalPages") or 1):
+            return out
+        time.sleep(1)
     return out
 
 
-def bans(username):
-    """Kicklog'un gördüğü ban ve timeout'lar, en yeni başta (ilk sayfa)."""
-    return _get(f"/user/{urllib.parse.quote(username.lower())}/bans/api", {"page": 1})["bans"]
+def stats(username):
+    return _get(f"/user/{urllib.parse.quote(username.lower())}/stats/api")["stats"]
 
 
 def others(user_id, username):
@@ -96,7 +119,7 @@ def pull(user_id, username, pages=PAGES):
             time.sleep(1)
         data = _get("/search/api", params)
         rows = [(r["kick_message_id"], r["sender"]["username"], r["content"], bool(r.get("is_deleted")),
-                 datetime.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).timestamp())
+                 epoch(r["createdAt"]))
                 for r in data["results"]
                 if r.get("kick_message_id") and r["sender"].get("id") == user_id and r.get("channel_slug", "").lower() == slug]
         fetched += len(rows)

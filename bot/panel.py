@@ -1,8 +1,8 @@
 """Yerel yönetim paneli: ayarlar, inceleme kuyruğu ve elle aksiyon. Yalnızca bu bilgisayardan erişilir."""
-import http.server, json, os, threading, urllib.parse
+import http.server, json, os, re, threading, time, urllib.parse
 from pathlib import Path
 
-from . import CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import autostart, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
@@ -11,7 +11,7 @@ CHAT = Path(__file__).with_name("chat.html")
 
 def state():
     return {"config": dict(CFG), "open": db.open_count(), "notes": list(moderation.NOTES),
-            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
+            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
 
 
 def violations(query):
@@ -41,6 +41,62 @@ def kicklog_pull(body):
     if body.get("others"):
         got["others"] = kicklog.others(uid, name)
     return got
+
+
+def profile(body):
+    """Kullanıcı profili: bütün kanallardaki mesajları (silinenler işaretli) ve ban/timeout'ları.
+    Kaynaklar: botun kendi kanallarındaki kayıtları ve kicklog.com. channel ya da cursor verilirse yalnızca kicklog'dan
+    o kanalın / daha eski mesajlar gelir."""
+    name = str(body["name"]).strip().lstrip("@")
+    if not re.fullmatch(r"[\w.-]{1,50}", name):
+        raise ValueError("Geçerli bir kullanıcı adı yaz")
+    cursor, only = body.get("cursor"), str(body.get("channel") or "").lower()
+    if only and not re.fullmatch(r"[\w-]{1,50}", only):
+        raise ValueError("Geçersiz kanal")
+    if cursor is not None and not (isinstance(cursor, dict) and all(k in ("cursorTs", "cursorDocId") for k in cursor)):
+        raise ValueError("Geçersiz imleç")
+    out, uid, mine = {"name": name, "messages": [], "events": [], "cursor": None, "stats": None, "errors": [], "channels": slugs()}, None, {}
+    first = not cursor and not only
+    if first:
+        for slug in slugs():
+            token = CURRENT.set(slug)
+            try:
+                u = db.find_user(name)
+                if not u:
+                    continue
+                uid, out["name"] = u["user_id"], u["username"]
+                h = db.history(uid)
+            finally:
+                CURRENT.reset(token)
+            for m in h["messages"]:
+                mine[m["id"]] = {"id": m["id"], "channel": slug, "at": m["at"], "content": m["content"], "deleted": bool(m["deleted"]), "source": "bot"}
+            out["events"] += [{"channel": slug, "at": v["at"], "kind": v["action"], "rule": v["rule"], "detail": v["detail"], "source": "bot"} for v in h["violations"]]
+    out["user_id"] = uid
+    try:
+        rows, out["cursor"] = kicklog.search(name, body.get("user_id") if isinstance(body.get("user_id"), int) else uid, cursor, pages=2 if cursor else 4, channel=only or None)
+        for slug in {r["channel"].lower() for r in rows} & set(slugs()):  # kendi kanallarındaki mesajlar kayda da eklenir
+            token = CURRENT.set(slug)
+            try:
+                for r in rows:
+                    if r["channel"].lower() == slug and r["user_id"]:
+                        db.import_messages(r["user_id"], [(r["id"], r["username"], r["content"], r["deleted"], kicklog.epoch(r["at"]))])
+            finally:
+                CURRENT.reset(token)
+        for r in rows:
+            m = mine.setdefault(r["id"], {"id": r["id"], "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"]), "content": r["content"], "deleted": False, "source": "kicklog"})
+            m["deleted"] = m["deleted"] or r["deleted"]
+            out["name"] = r["username"]
+        if first:
+            time.sleep(1)
+            out["events"] += [{"channel": b["channel_slug"].lower(), "at": kicklog.epoch(b["createdAt"]), "kind": "ban" if b.get("permanent") else "timeout",
+                               "minutes": b.get("duration"), "by": b.get("banned_by"), "status": b.get("ban_status"), "unbanned_by": b.get("unbanned_by"),
+                               "reason": b.get("reason"), "source": "kicklog"} for b in kicklog.bans(name)]
+            out["stats"] = kicklog.stats(name)
+    except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kendi kayıtları gösterilir
+        out["errors"].append(str(e) if str(e).startswith("kicklog") else f"kicklog: {e}")
+    out["messages"] = sorted(mine.values(), key=lambda m: m["at"], reverse=True)
+    out["events"].sort(key=lambda e: e["at"], reverse=True)
+    return out
 
 
 def test(body):
@@ -243,12 +299,19 @@ def login(body):
         raise ValueError("8080 numaralı bağlantı noktası başka bir program tarafından kullanılıyor; o programı kapatıp yeniden dene")
 
 
+def set_autostart(body):
+    try:
+        autostart.set_enabled(bool(body["on"]))
+    except OSError as e:
+        raise ValueError(f"Otomatik başlatma ayarlanamadı: {e}")
+
+
 def quit_app(body):
     threading.Timer(0.3, os._exit, [0]).start()  # cevap gittikten sonra kapan
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/kicklog": kicklog_pull, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/kicklog": kicklog_pull, "/api/autostart": set_autostart, "/api/profile": profile, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
