@@ -47,10 +47,12 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Ayar aktarma:** ayarları başlık başlık seçip metin olarak kopyala, başkasıyla paylaş. Gelen metinden hangi
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
-- **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı; Detay'a
-  basınca olayları ve bu kanaldaki mesajları altında açılır; eski mesajlar [kicklog.com](https://kicklog.com)'dan
-  kendiliğinden çekilip kayda eklenir ("Daha eskileri çek" ile tıklama başına en çok 1000 mesaj daha; aynı mesaj iki kez
-  yazılmaz). Altında kişinin mesaj yazdığı diğer kanallar ve oralarda yediği ban/timeout'lar görünür. Kicklog'un resmi bir API'si yok, site değişirse bu buton çalışmayabilir. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
+- **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı.
+- **Kullanıcı geçmişi:** bir kullanıcı adı yaz (ya da Kullanıcılar'da Detay'a bas): bütün kanallardaki mesajları,
+  silinen mesajları, hangi kanalda kimden ban/timeout yediği tek bir zaman akışında görünür. Solda kanallar kendi
+  renkleriyle listelenir; birine basınca yalnızca o kanal gösterilir ve o kanalın mesajları ayrıca çekilir. Veriler
+  botun kendi kayıtlarından ve [kicklog.com](https://kicklog.com)'dan gelir; kendi kanallarındaki mesajlar kayda da
+  eklenir. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.
@@ -80,6 +82,8 @@ Sonra uygulama menüsünden **kick-bot**'u aç.
   Genel sayfasından kapat.
 - Panel sekmesini kapatırsan bot da kapanır (tarayıcı önce sorar); üstte açtığın chat penceresi açıksa bot onunla
   çalışmaya devam eder. Kapatmak için üstteki **Kapat** düğmesi. Bot kapanınca chat penceresi de kendiliğinden kapanır.
+- **Genel → Otomatik başlat** açıksa bot bilgisayar açılınca arka planda başlar (panel açılmaz; görmek için
+  uygulamayı her zamanki gibi aç). Windows'ta kullanıcının başlangıç kaydına, Linux'ta `~/.config/autostart`'a yazılır.
 - Güncellemek için yeni sürümü indirip eskisinin yerine koy; ayarların silinmez.
 
 Ayarların ve kayıtların durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.

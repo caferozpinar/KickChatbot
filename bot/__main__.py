@@ -55,7 +55,7 @@ def _worker(work):
 
 
 def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
+    cmd = next((a for a in sys.argv[1:] if not a.startswith("--")), "run")  # otomatik başlatma yalnızca --no-browser ile çağırır
     CURRENT.set(selected())
     if cmd == "log":  # panelde seçili kanalın kayıtları
         for v in db.violations(50)[::-1]:
@@ -66,12 +66,13 @@ def main():
         for slug, m in listener.messages(rooms):
             print(slug, m["sender"]["username"], [b["type"] for b in m["sender"]["identity"]["badges"]], m["content"], flush=True)
     elif cmd == "run":
-        from . import announcer, panel
+        from . import announcer, autostart, panel
         url = f"http://localhost:{panel.PORT}"
         try:
             server = panel.server()
-        except OSError:  # zaten çalışıyor: ikinci kez açan kullanıcıya paneli göster
-            open_panel(url)
+        except OSError:  # zaten çalışıyor: ikinci kez açan kullanıcıya paneli göster (otomatik başlatmada değil)
+            if "--no-browser" not in sys.argv:
+                open_panel(url)
             return
         if getattr(sys, "frozen", False):  # paketlenmiş uygulamada terminal yok; çıktılar dosyaya gider
             sys.stdout = sys.stderr = open(DATA / "bot.log", "a", encoding="utf-8", buffering=1)
@@ -81,6 +82,10 @@ def main():
         CURRENT.set(selected())
         threading.Thread(target=announcer.run, daemon=True).start()
         threading.Thread(target=chat_loop, daemon=True).start()
+        try:
+            autostart.refresh()
+        except OSError as e:
+            print(f"[otomatik başlatma] yenilenemedi: {e}", flush=True)
         print(f"Bot çalışıyor ({VERSION}). Panel: {url}", flush=True)
         if "--no-browser" not in sys.argv:
             open_panel(url)
