@@ -272,6 +272,8 @@ function column(c) {
   list.addEventListener("mouseleave", () => { col.hover = false; if (!more.hidden) { list.scrollTop = list.scrollHeight; more.hidden = true; } });
   list.addEventListener("scroll", () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 30) more.hidden = true; });
   api("/api/badges?ch=" + encodeURIComponent(slug)).then(b => { subBadges[slug] = b; }).catch(() => {});
+  // Bot bu kanalda çalışmıyorken yazılanlar kicklog'dan çekilip kayda eklenir; eklendiyse sütun baştan yüklenir.
+  api("/api/backfill", { ch: slug }).then(r => { if (r.added) { col.reset = true; pull(slug); } }).catch(() => {});
   return col;
 }
 
@@ -311,8 +313,17 @@ function layout() {
   vis.forEach(c => { const l = cols[c.slug.toLowerCase()].list; l.scrollTop = l.scrollHeight; });
 }
 
+// Bir sütunda aynı anda tek yükleme: üst üste binerse mesajlar iki kez eklenirdi; araya gelen istek bitince bir kez daha çekilir.
 async function pull(slug) {
   const col = cols[slug];
+  if (col.busy) return void (col.again = true);
+  col.busy = true;
+  try { await pullOnce(slug, col); }
+  finally { col.busy = false; if (col.again) { col.again = false; pull(slug); } }
+}
+
+async function pullOnce(slug, col) {
+  if (col.reset) { col.reset = false; col.after = 0; }  // geçmiş eklendi: baştan yükle
   let r = await api(`/api/feed?ch=${encodeURIComponent(slug)}&after=${col.after}`);
   if (r.max < col.after) {  // kanalın defteri değişti (yazdırma modu): baştan yükle
     col.after = 0;
@@ -325,7 +336,7 @@ async function pull(slug) {
   const atBottom = col.list.scrollHeight - col.list.scrollTop - col.list.clientHeight < 30;
   if (!col.after) col.list.replaceChildren();
   col.list.append(...r.messages.map(m => lineEl(slug, m)));
-  col.after = r.messages[r.messages.length - 1].seq;
+  col.after = col.after ? r.messages[r.messages.length - 1].seq : r.max;  // ilk yükleme zamana göre sıralı: kaldığı yer en büyük sıra
   if (!col.hover) while (col.list.children.length > MAX) col.list.firstChild.remove();
   if (atBottom && !col.hover) col.list.scrollTop = col.list.scrollHeight;
   else col.more.hidden = false;

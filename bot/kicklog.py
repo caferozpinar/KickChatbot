@@ -50,6 +50,21 @@ def epoch(iso):
     return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
+def _row(r):
+    s = r["sender"]
+    return {"id": r["kick_message_id"], "user_id": s.get("id"), "username": s["username"], "content": r["content"],
+            "channel": r.get("channel_slug", ""), "at": r["createdAt"], "deleted": bool(r.get("is_deleted")),
+            "color": s.get("color") or "", "badges": [b.get("type") for b in s.get("badges") or []]}
+
+
+def channel(slug, cursor=None):
+    """Kanalın bütün kullanıcılarından en yeni 50 mesaj (cursor: daha eskiler): (satırlar, sonraki imleç ya da None)."""
+    params = _params(channel=slug, **(cursor or {}))
+    data = _get("/search/api", params)
+    rows = [_row(r) for r in data["results"] if r.get("kick_message_id")]
+    return rows, ({k: params[k] for k in ("cursorTs", "cursorDocId") if k in params} if _next(data, params) else None)
+
+
 def search(username, user_id=None, cursor=None, pages=2, channel=None):
     """Kullanıcının bütün kanallardaki mesajları, en yeni başta: ([{id, user_id, username, content, channel, at, deleted, deleted_at}], sonraki imleç ya da None).
     user_id bilinmiyorsa ada göre eşlenir."""
@@ -58,10 +73,7 @@ def search(username, user_id=None, cursor=None, pages=2, channel=None):
         if page:
             time.sleep(1)
         data = _get("/search/api", params)
-        out += [{"id": r["kick_message_id"], "user_id": r["sender"].get("id"), "username": r["sender"]["username"],
-                 "content": r["content"], "channel": r.get("channel_slug", ""), "at": r["createdAt"],
-                 "deleted": bool(r.get("is_deleted")), "deleted_at": r.get("deleted_at")}
-                for r in data["results"] if _same(r["sender"], username, user_id)]
+        out += [_row(r) for r in data["results"] if _same(r["sender"], username, user_id)]
         if not _next(data, params):
             return out, None
     return out, {k: params[k] for k in ("cursorTs", "cursorDocId") if k in params}

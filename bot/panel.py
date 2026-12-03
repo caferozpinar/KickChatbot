@@ -25,6 +25,35 @@ def log_page(query):
     return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50])]
 
 
+def _imported(r):
+    """Kicklog satırı -> kanal kaydı satırı (chat penceresi rengi ve rozetleri göstersin)."""
+    idt = json.dumps({"color": r["color"], "badges": [{"type": t, "count": None} for t in r["badges"]], "images": []}, ensure_ascii=False)
+    return r["id"], r["user_id"], r["username"], r["content"], r["deleted"], r["at"], idt
+
+
+BACKFILL = 200  # chat açılınca kicklog'dan en çok bu kadar mesaj çekilir
+_backfill_lock = threading.Lock()  # birden çok sütun aynı anda açılınca kicklog'a sırayla gidilir
+
+
+def backfill(body):
+    """Chat sütunu açılınca: kanalın son mesajları kicklog'dan çekilip kanal kaydına (ve arşive) eklenir; bot o sırada
+    çalışmıyorduysa chat boş kalmasın. Zaten kayıtlı mesaja ulaşınca durur."""
+    _use(body["ch"])
+    added, cursor = 0, None
+    with _backfill_lock:
+        for page in range(BACKFILL // 50):
+            if page:
+                time.sleep(1)
+            rows, cursor = kicklog.channel(CURRENT.get(), cursor)
+            rows = [{**r, "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"])} for r in rows]
+            archive.save_messages(rows)
+            new = db.import_messages([_imported(r) for r in rows])
+            added += new
+            if new < len(rows) or not cursor:
+                break
+    return {"added": added}
+
+
 def _ban(b):
     """Kicklog ban kaydı -> profil olayı (arşivdeki satır da aynı biçime getirilir)."""
     if "createdAt" in b:
@@ -83,7 +112,7 @@ def profile(body):
         for slug in {r["channel"] for r in rows} & set(slugs()):  # kendi kanallarındaki mesajlar kanal kaydına da eklenir
             token = CURRENT.set(slug)
             try:
-                db.import_messages(rows[0]["user_id"], [(r["id"], r["username"], r["content"], r["deleted"], r["at"]) for r in rows if r["channel"] == slug])
+                db.import_messages([_imported(r) for r in rows if r["channel"] == slug])
             finally:
                 CURRENT.reset(token)
         add(rows)
@@ -320,7 +349,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/backfill": backfill, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
