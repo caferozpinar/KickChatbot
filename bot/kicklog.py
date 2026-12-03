@@ -1,11 +1,10 @@
-"""kicklog.com'dan kullanıcı geçmişi: bu kanaldaki eski mesajlar veritabanına eklenir, diğer kanallardaki mesajlar ve banlar gösterilir.
-Resmi bir API değil: site değişirse bozulur. Aynı mesaj Kick kimliğiyle eşleşir, iki kez yazılmaz."""
+"""kicklog.com'dan kullanıcı geçmişi: bütün kanallardaki mesajları, ban/timeout'ları ve özet sayıları.
+Resmi bir API değil: site değişirse bozulur."""
 import datetime, json, time, urllib.error, urllib.parse, urllib.request
 
-from . import SSL, current, db
+from . import SSL, current
 
 SITE = "https://kicklog.com"
-PAGES = 20  # elle çekmede istek başına en çok 20 x 50 mesaj; siteye yük bindirmesin
 
 
 def _get(path, params=None):
@@ -86,49 +85,3 @@ def bans(username, pages=5):
 
 def stats(username):
     return _get(f"/user/{urllib.parse.quote(username.lower())}/stats/api")["stats"]
-
-
-def others(user_id, username):
-    """Diğer kanallar: her kanal için son mesajlardaki sayısı, son mesajlar ve o kanaldaki ban/timeout geçmişi."""
-    rows, out = history(username, user_id), {}
-    blank = lambda ch: {"channel": ch, "messages": 0, "last": None, "sample": [], "bans": []}
-    for r in rows:
-        c = out.setdefault(r["channel"].lower(), blank(r["channel"]))
-        c["messages"] += 1
-        c["last"] = c["last"] or r["at"]
-        if len(c["sample"]) < 5:
-            c["sample"].append(r["content"])
-    time.sleep(1)
-    for b in bans(username):
-        if b.get("channel_slug", "").lower() != current():
-            out.setdefault(b["channel_slug"].lower(), blank(b["channel_slug"]))["bans"].append(
-                {k: b.get(k) for k in ("banned_by", "permanent", "duration", "reason", "ban_status", "unbanned_by", "createdAt")})
-    latest = lambda c: max([c["last"] or ""] + [b["createdAt"] or "" for b in c["bans"]])
-    return {"scanned": len(rows), "channels": sorted(out.values(), key=latest, reverse=True)}
-
-
-def pull(user_id, username, pages=PAGES):
-    """Kullanıcının bu kanaldaki mesajlarını en yeniden geriye çeker: {'fetched': gelen, 'added': yeni eklenen}.
-    Bir sayfanın hepsi zaten kayıtlıysa bilinen en eski mesajın gerisinden devam eder (tekrar çekince daha eskiler gelir)."""
-    slug = current()
-    params = _params(username=username, channel=slug)
-    fetched = added = 0
-    jumped = False
-    for page in range(pages):
-        if page:
-            time.sleep(1)
-        data = _get("/search/api", params)
-        rows = [(r["kick_message_id"], r["sender"]["username"], r["content"], bool(r.get("is_deleted")),
-                 epoch(r["createdAt"]))
-                for r in data["results"]
-                if r.get("kick_message_id") and r["sender"].get("id") == user_id and r.get("channel_slug", "").lower() == slug]
-        fetched += len(rows)
-        new = db.import_messages(user_id, rows)
-        added += new
-        if not _next(data, params):
-            break
-        if rows and not new and not jumped:  # bu sayfa zaten kayıtlı: bildiğimiz en eski mesajın gerisinden devam et
-            jumped = True
-            params.pop("cursorDocId", None)
-            params["cursorTs"] = min(params["cursorTs"], int(db.oldest(user_id) * 1000))
-    return {"fetched": fetched, "added": added}

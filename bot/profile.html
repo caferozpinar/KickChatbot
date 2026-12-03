@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kullanıcı geçmişi</title>
+<style>
+:root {
+  --bg: #0b0e0f; --panel: #14181a; --raised: #1b2023; --line: #262d31; --text: #e8ecee; --muted: #8b979d;
+  --accent: #53fc18; --accent-ink: #062100; --danger: #ff5f5f; --warn: #ffb84d; --radius: 10px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+button, input { font: inherit; color: inherit; }
+a { color: var(--muted); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 18px 20px 60px; }
+.search { display: flex; gap: 8px; max-width: 620px; margin-bottom: 18px; }
+input[type=text] { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; outline: none; }
+input[type=text]:focus { border-color: var(--accent); }
+.search input { flex: 1; font-size: 15px; }
+.btn { border: 1px solid var(--line); background: var(--raised); padding: 6px 13px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.btn.on { border-color: var(--accent); color: var(--text); background: var(--panel); }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.who h1 { margin: 0; font-size: 26px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 22px; color: var(--muted); margin: 4px 0 22px; font-variant-numeric: tabular-nums; }
+.facts b { color: var(--text); font-size: 16px; margin-right: 5px; } .facts .bad b { color: var(--danger); } .facts .warn b { color: var(--warn); }
+h2 { font-size: 15px; margin: 0 0 10px; }
+.note { color: var(--warn); font-size: 13px; margin-bottom: 12px; }
+.empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
+.chs { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ch { border-top: 1px solid var(--line); }
+.ch:first-child { border-top: 0; }
+.ch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; }
+.ch-name { font-weight: 700; font-size: 15px; color: var(--text); text-decoration: none; }
+.ch-name:hover { text-decoration: underline; }
+.mine { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 7px; }
+.meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.meta .del { color: var(--danger); }
+.chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; border: 1px solid; white-space: nowrap; }
+.chip.ban { color: var(--danger); } .chip.timeout { color: var(--warn); }
+.ch-btns { display: flex; gap: 6px; margin-left: auto; }
+.ch-body { padding: 4px 14px 14px; }
+.ch-body .tools { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; }
+.ch-body .tools input { flex: 1; max-width: 360px; }
+.day { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 0 4px; border-bottom: 1px solid var(--line); }
+.msg { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); align-items: baseline; }
+.msg .t.wide { width: 92px; } .msg .t { flex: none; width: 44px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.msg .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.msg img { height: 22px; vertical-align: middle; }
+.msg.gone .m { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.gone-tag { color: var(--danger); font-size: 11px; margin-left: 8px; }
+.ev { border: 1px solid var(--line); border-left: 3px solid var(--k, var(--muted)); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--bg); }
+.ev-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ev-head b { color: var(--k, var(--text)); }
+.ev .sub { font-size: 12px; color: var(--muted); margin: 6px 0 2px; }
+.ev .msg:last-child { border-bottom: 0; }
+.more { display: flex; justify-content: center; gap: 8px; padding: 12px 0 0; }
+.hint { color: var(--muted); font-size: 12px; }
+@media (max-width: 640px) { .ch-btns { margin-left: 0; width: 100%; } .ch-btns .btn { flex: 1; } }
+</style>
+</head>
+<body>
+<div class="wrap" id="root"></div>
+<script>
+// Kullanıcı geçmişi: bir kullanıcının bütün kanallardaki mesajları ve moderasyon geçmişi (botun kayıtları + kicklog.com).
+// Panelde ve chat penceresinde aynı sayfa açılır. Kendi kendine yenilenmez; yalnızca tıklanan kısım yeniden çizilir.
+const ACTIONS = { delete: "Mesajı silindi", timeout: "Timeout", ban: "Ban" };
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
+const BAN_STATE = { active: "sürüyor", removed: "kaldırıldı", expired: "süresi doldu" };
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "value") e.value = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+  return j;
+}
+const span = d => d >= 1440 ? Math.round(d / 1440) + " gün" : d >= 60 ? Math.round(d / 60) + " saat" : d + " dk";
+const full = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+const day = t => new Date(t * 1000).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+  const e = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
+  return e ? h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" }) : t;
+});
+const short = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const msgEl = (m, withDay) => h("div", { class: "msg" + (m.deleted ? " gone" : "") },
+  h("span", { class: "t" + (withDay ? " wide" : ""), title: full(m.at) }, withDay ? short(m.at) : clock(m.at)),
+  h("span", { class: "m" }, content(m.content)), m.deleted && h("span", { class: "gone-tag" }, "silindi"));
+
+const params = new URLSearchParams(location.search);
+let P = null;  // {name, data, busy, error, open: {ch, mode}, cursors: {kanal: imleç}, fetching: {kanal: true}, shown, q}
+
+async function load(name) {
+  name = (name || "").trim().replace(/^@/, "");
+  if (!name) return;
+  P = { name, busy: true, open: null, cursors: {}, fetching: {}, shown: 300, q: "" };
+  history.replaceState(null, "", "?" + new URLSearchParams({ ...Object.fromEntries(params), name }));
+  draw();
+  try {
+    const d = await api("/api/profile", { name });
+    if (P.name !== name) return;
+    P.data = d; P.cursors[""] = d.cursor;
+  } catch (e) { if (P.name === name) P.error = e.message; }
+  if (P.name === name) { P.busy = false; draw(); }
+}
+// Kanalın mesajlarını kicklog'dan ayrıca çeker (genel aramada her kanaldan az mesaj gelir); more: daha eskileri.
+async function fetchChannel(ch, more) {
+  const p = P;
+  if (p.fetching[ch]) return;
+  p.fetching[ch] = true; redraw(ch);
+  try {
+    const r = await api("/api/profile", { name: p.name, channel: ch, user_id: p.data.user_id, cursor: more ? p.cursors[ch] : null });
+    const seen = new Set(p.data.messages.map(m => m.id));
+    p.data.messages = p.data.messages.concat(r.messages.filter(m => !seen.has(m.id))).sort((a, b) => b.at - a.at);
+    p.cursors[ch] = r.cursor;
+    if (r.errors.length) p.chError = r.errors[0];
+  } catch (e) { p.chError = e.message; }
+  p.fetching[ch] = false;
+  if (P === p) redraw(ch);
+}
+
+function channels() {
+  const d = P.data, mine = new Set(d.channels), out = {};
+  const get = c => out[c] ??= { name: c, mine: mine.has(c), msgs: 0, del: 0, bans: 0, tos: 0, active: false, last: 0 };
+  d.messages.forEach(m => { const x = get(m.channel); x.msgs++; if (m.deleted) x.del++; x.last = Math.max(x.last, m.at); });
+  d.events.forEach(e => { const x = get(e.channel); x.last = Math.max(x.last, e.at);
+    if (e.source === "kicklog") { e.kind === "ban" ? x.bans++ : x.tos++; x.active ||= e.status === "active"; } });
+  return Object.values(out).sort((a, b) => b.last - a.last);
+}
+
+function draw() {
+  const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adı (ör. charasy)", value: P?.name || "",
+    onkeydown: e => e.key === "Enter" && load(search.value) });
+  const top = h("div", { class: "search" }, search, h("button", { class: "btn primary", disabled: P?.busy, onclick: () => load(search.value) }, "Geçmişi getir"));
+  if (!P?.data) return $("root").replaceChildren(top,
+    P ? h("div", { class: "empty" }, P.error || `${P.name}: kicklog.com ve botun kayıtları taranıyor, birkaç saniye sürer…`)
+      : h("p", { class: "hint" }, "Kullanıcının bütün kanallardaki mesajları, silinen mesajları, ban ve timeout'ları. Botun kendi kayıtları ile kicklog.com birlikte taranır."));
+  const d = P.data, st = d.stats || {}, list = channels(), deleted = d.messages.filter(m => m.deleted).length;
+  $("root").replaceChildren(top,
+    h("div", { class: "who" }, h("h1", null, d.name),
+      h("a", { href: "https://kick.com/" + d.name.toLowerCase(), target: "_blank", rel: "noopener" }, "Kick profili"),
+      h("a", { href: "https://kicklog.com/user/" + d.name.toLowerCase(), target: "_blank", rel: "noopener" }, "kicklog.com")),
+    h("div", { class: "facts" },
+      h("span", null, h("b", null, list.length), "kanal"),
+      h("span", null, h("b", null, d.messages.length), "mesaj yüklendi"),
+      h("span", { class: deleted ? "bad" : "" }, h("b", null, deleted), "silinen mesaj"),
+      h("span", { class: st.timeouts ? "warn" : "" }, h("b", null, st.timeouts ?? "?"), "timeout"),
+      h("span", { class: st.permanent ? "bad" : "" }, h("b", null, st.permanent ?? "?"), "ban"),
+      st.active_now ? h("span", { class: "bad" }, h("b", null, st.active_now), "kanalda şu an cezalı") : null),
+    d.errors.map(e => h("div", { class: "note" }, e + ". Yalnızca botun kendi kayıtları gösteriliyor.")),
+    h("h2", null, "Mesaj geçmişi bulunan kanallar"),
+    list.length ? h("div", { class: "chs" }, list.map(chEl)) : h("div", { class: "empty" }, "Bu kullanıcının hiçbir kanalda mesajı ya da cezası görünmüyor."));
+}
+// Yalnızca bir kanalın satırını yeniden çizer: sayfa yerinden oynamaz.
+function redraw(ch) {
+  const old = document.querySelector(`.ch[data-ch="${CSS.escape(ch)}"]`), c = channels().find(x => x.name === ch);
+  if (old && c) old.replaceWith(chEl(c));
+}
+function toggle(ch, mode) {
+  const prev = P.open?.ch;
+  P.open = P.open?.ch === ch && P.open.mode === mode ? null : { ch, mode };
+  P.shown = 300; P.q = ""; P.chError = null;
+  if (prev && prev !== ch) redraw(prev);
+  redraw(ch);
+  if (P.open && !(ch in P.cursors)) fetchChannel(ch);
+}
+
+function chEl(c) {
+  const open = P.open?.ch === c.name ? P.open.mode : null, cursor = P.cursors[c.name];
+  const btn = (mode, label) => h("button", { class: "btn" + (open === mode ? " on" : ""), onclick: () => toggle(c.name, mode) }, label);
+  return h("div", { class: "ch", "data-ch": c.name },
+    h("div", { class: "ch-head" },
+      h("a", { class: "ch-name", href: "https://kick.com/" + c.name, target: "_blank", rel: "noopener" }, c.name),
+      c.mine && h("span", { class: "mine" }, "senin kanalın"),
+      h("span", { class: "meta" }, c.msgs ? `${c.msgs}${cursor ? "+" : ""} mesaj` : "mesajı yüklenmedi",
+        c.del ? [" · ", h("span", { class: "del" }, `${c.del} silinen`)] : null, c.last ? ` · son: ${full(c.last)}` : null),
+      c.tos ? h("span", { class: "chip timeout" }, `${c.tos} timeout`) : null,
+      c.bans ? h("span", { class: "chip ban" }, `${c.bans} ban`) : null,
+      c.active ? h("span", { class: "chip ban" }, "şu an cezalı") : null,
+      h("div", { class: "ch-btns" }, btn("msgs", "Mesaj geçmişi"), btn("mod", "Moderasyon geçmişi"))),
+    open && h("div", { class: "ch-body" }, open === "msgs" ? messagesView(c) : moderationView(c)));
+}
+
+function moreBar(c, extra) {
+  const cursor = P.cursors[c.name];
+  return (extra || cursor || P.fetching[c.name]) && h("div", { class: "more" }, extra,
+    P.fetching[c.name] ? h("span", { class: "hint" }, "kicklog.com'dan getiriliyor…")
+      : cursor && h("button", { class: "btn", onclick: () => fetchChannel(c.name, true) }, "Daha eski mesajları getir"));
+}
+
+function messagesView(c) {
+  const box = h("div");
+  const paint = () => {
+    const q = P.q.toLocaleLowerCase("tr");
+    const all = P.data.messages.filter(m => m.channel === c.name && (!q || m.content.toLocaleLowerCase("tr").includes(q)));
+    const rows = []; let last = "";
+    for (const m of all.slice(0, P.shown)) {
+      const k = day(m.at);
+      if (k !== last) rows.push(h("div", { class: "day" }, last = k));
+      rows.push(msgEl(m));
+    }
+    const left = all.length - P.shown;
+    box.replaceChildren(...rows,
+      !rows.length && h("div", { class: "empty" }, P.fetching[c.name] ? "kicklog.com'dan getiriliyor…" : q ? "Aramaya uyan mesaj yok." : "Bu kanalda yüklenmiş mesajı yok."),
+      moreBar(c, left > 0 && h("button", { class: "btn", onclick: () => { P.shown += 300; paint(); } }, `${left} mesaj daha göster`)));
+  };
+  paint();
+  return [h("div", { class: "tools" }, h("input", { type: "text", placeholder: "Bu kanaldaki mesajlarda ara", value: P.q,
+      oninput: e => { P.q = e.target.value; P.shown = 300; paint(); } })),
+    P.chError && h("div", { class: "note" }, P.chError), box];
+}
+
+// Ceza ve silmeler, her birinin yanında ilgili mesajlarla: botun kaydında kanıt mesajları, kicklog cezasında öncesindeki son mesajlar.
+function moderationView(c) {
+  const msgs = P.data.messages.filter(m => m.channel === c.name), byId = new Map(msgs.map(m => [m.id, m]));
+  const used = new Set(), items = [];
+  for (const e of P.data.events.filter(e => e.channel === c.name && (e.source === "kicklog" || e.kind in ACTIONS))) {
+    let related = (e.ids || []).map(id => byId.get(id)).filter(Boolean);
+    if (!related.length) related = msgs.filter(m => m.at <= e.at + 5 && m.at >= e.at - 1800).slice(0, 5);  // ceza anından önceki 30 dakika
+    related.forEach(m => used.add(m.id));
+    items.push({ at: e.at, e, related });
+  }
+  msgs.filter(m => m.deleted && !used.has(m.id)).forEach(m => items.push({ at: m.at, m }));
+  items.sort((a, b) => b.at - a.at);
+  const oldest = msgs.length ? msgs[msgs.length - 1].at : Infinity;
+  const evEl = ({ e, related }) => {
+    const k = e.kind === "ban" ? "var(--danger)" : e.kind === "timeout" ? "var(--warn)" : "var(--muted)";
+    const title = e.source === "kicklog" ? (e.kind === "ban" ? "Ban" : `Timeout ${span(e.minutes || 0)}`) : ACTIONS[e.kind];
+    const info = e.source === "kicklog"
+      ? [e.by && `${e.by} attı`, BAN_STATE[e.status] || e.status, e.unbanned_by && `kaldıran: ${e.unbanned_by}`, e.reason && `sebep: ${e.reason}`]
+      : [RULES[e.rule] || e.rule, e.detail, "botun kaydı"];
+    return h("div", { class: "ev", style: `--k:${k}` },
+      h("div", { class: "ev-head" }, h("b", null, title), h("span", { class: "meta" }, full(e.at)), h("span", { class: "meta" }, info.filter(Boolean).join(", "))),
+      related.length ? [h("div", { class: "sub" }, e.ids?.length ? "İlgili mesajları" : "Cezadan önceki son mesajları"), related.map(m => msgEl(m, true))]
+        : h("div", { class: "sub" }, e.at < oldest && P.cursors[c.name] ? "Bu tarihteki mesajları henüz yüklenmedi; aşağıdan daha eskilerini getir." : "Bu cezanın öncesinde mesajı görünmüyor."));
+  };
+  return [P.chError && h("div", { class: "note" }, P.chError),
+    items.length ? items.map(x => x.e ? evEl(x) : h("div", { class: "ev", style: "--k:var(--danger)" },
+        h("div", { class: "ev-head" }, h("b", null, "Mesajı silindi"), h("span", { class: "meta" }, full(x.m.at))), msgEl(x.m, true)))
+      : h("div", { class: "empty" }, P.fetching[c.name] ? "kicklog.com'dan getiriliyor…" : "Bu kanalda ban, timeout ya da silinen mesajı görünmüyor."),
+    moreBar(c)];
+}
+
+draw();
+if (params.get("name")) load(params.get("name"));
+</script>
+</body>
+</html>

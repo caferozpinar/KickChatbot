@@ -81,10 +81,6 @@ def import_messages(user_id, rows):
         return con.total_changes - before
 
 
-def oldest(user_id):
-    return _q("SELECT MIN(at) m FROM messages WHERE user_id=?", user_id)[0]["m"]
-
-
 def message_count(user_id):
     return _q("SELECT COUNT(*) c FROM messages WHERE user_id=?", user_id)[0]["c"]
 

@@ -474,27 +474,6 @@ class Handle(unittest.TestCase):
         moderation.handle(event("yeni defter", uid=70))
         self.assertLess(panel.feed({"ch": ["test"], "after": [str(after)]})["max"], after)
 
-    def test_kicklog_merge(self, llm, kick):
-        moderation.handle(event("canlı mesaj", uid=90, mid="k2"))
-        def page(results, cursor):
-            return {"success": True, "results": results, "pagination": {"hasNext": bool(cursor), "nextCursor": cursor}}
-        msg = lambda mid, at, uid=90, ch="test": {"kick_message_id": mid, "sender": {"id": uid, "username": "Eski"},
-                                                  "content": "m " + mid, "is_deleted": False, "createdAt": at, "channel_slug": ch}
-        pages = [page([msg("k2", "2026-12-01T10:00:00.000Z"), msg("k1", "2025-01-01T10:00:00Z"),
-                       msg("x", "2025-01-01T10:00:00Z", uid=91), msg("y", "2025-01-01T10:00:00Z", ch="baska")], {"ts": 1}),
-                 page([msg("k0", "2024-01-01T10:00:00Z")], None)]
-        with mock.patch("bot.kicklog._get", side_effect=pages) as get, mock.patch("bot.kicklog.time.sleep"):
-            self.assertEqual(kicklog.pull(90, "Eski"), {"fetched": 3, "added": 2})   # k2 zaten vardı; başka kullanıcı/kanal alınmadı
-        self.assertEqual(get.call_args_list[1].args[1]["cursorTs"], 1)
-        self.assertEqual([m["content"] for m in db.history(90)["messages"]], ["canlı mesaj", "m k1", "m k0"])  # zamana göre
-        self.assertEqual([m["content"] for m in panel.feed({"ch": ["test"]})["messages"]], ["canlı mesaj"])  # chate eskiler düşmez
-        self.assertEqual(len(db.recent(10, 90)), 1)
-        pages = [page([msg("k2", "2026-12-01T10:00:00Z")], {"ts": 10**13, "docId": "d"}), page([], None)]  # ilk sayfa zaten kayıtlı
-        with mock.patch("bot.kicklog._get", side_effect=pages) as get, mock.patch("bot.kicklog.time.sleep"):
-            kicklog.pull(90, "Eski")
-        self.assertEqual(get.call_args_list[1].args[1].get("cursorDocId"), None)            # bilinen en eski mesajın gerisine atladı
-        self.assertEqual(get.call_args_list[1].args[1]["cursorTs"], int(db.oldest(90) * 1000))
-
     def test_history_scan(self, llm, kick):
         CFG["bots"] = {**CFG["bots"], "history_check": True}
         ad = {"id": "o1", "user_id": 95, "username": "u95", "content": "yeni salvo bonus googleden aratın", "channel": "baska"}
@@ -534,19 +513,10 @@ class Handle(unittest.TestCase):
         with self.assertRaises(ValueError):                               # şablonda {kullanıcı} yoksa kaydedilmez
             validate({**dict(CFG), **bot.ROOT, "bots": {**CFG["bots"], "welcome_text": "Hoş geldin!"}})
 
-    def test_kicklog_others(self, llm, kick):
-        msg = lambda ch, sid=90: {"kick_message_id": ch + str(sid), "sender": {"id": sid, "username": "Eski"}, "content": "selam " + ch,
-                                  "createdAt": "2026-12-01T10:00:00Z", "channel_slug": ch}
-        search = {"success": True, "results": [msg("a"), msg("a"), msg("test"), msg("b", 91)], "pagination": {"hasNext": False}}
-        ban = {"channel_slug": "c", "banned_by": "BotRix", "permanent": True, "duration": 0, "ban_status": "active", "createdAt": "2026-11-01T00:00:00Z"}
-        with mock.patch("bot.kicklog._get", side_effect=[search, {"success": True, "bans": [ban, {**ban, "channel_slug": "test"}]}]), mock.patch("bot.kicklog.time.sleep"):
-            out = kicklog.others(90, "Eski")
-        self.assertEqual(out["scanned"], 2)                                # bu kanal ve başka kullanıcı sayılmaz
-        self.assertEqual([(c["channel"], c["messages"], len(c["bans"])) for c in out["channels"]], [("a", 2, 0), ("c", 0, 1)])
-
     def test_profile(self, llm, kick):
         db.add_message("m1", 90, "Eski", "selam", False)
         db.mark_deleted("m1")                                              # botun gördüğü silme
+        db.log(90, "Eski", "blacklist", 1, "delete", "küfür", [{"id": "m1", "user_id": 90, "username": "Eski", "content": "selam"}])
         msg = lambda mid, ch, gone=False: {"kick_message_id": mid, "sender": {"id": 90, "username": "Eski"}, "content": "x",
                                            "createdAt": "2026-12-01T10:00:00Z", "channel_slug": ch, "is_deleted": gone}
         search = {"success": True, "results": [msg("m1", "test"), msg("m2", "a", True)], "pagination": {"hasNext": False}}
@@ -557,7 +527,8 @@ class Handle(unittest.TestCase):
         self.assertEqual(out["user_id"], 90)
         self.assertEqual(sorted((m["id"], m["channel"], m["deleted"], m["source"]) for m in out["messages"]),
                          [("m1", "test", True, "bot"), ("m2", "a", True, "kicklog")])  # aynı mesaj bir kez, silinme iki kaynaktan
-        self.assertEqual([(e["channel"], e["kind"], e["minutes"]) for e in out["events"]], [("c", "timeout", 60)])
+        self.assertEqual([(e["channel"], e["kind"], e.get("minutes"), e.get("ids")) for e in out["events"]],
+                         [("test", "delete", None, ["m1"]), ("c", "timeout", 60, None)])  # botun kaydı ilgili mesajıyla
         with self.assertRaises(ValueError):
             panel.profile({"name": "a b"})
 
@@ -779,6 +750,31 @@ class Autostart(unittest.TestCase):
             self.assertIn("--no-browser", autostart.DESKTOP.read_text())
             autostart.set_enabled(False)
             self.assertFalse(autostart.enabled())
+
+
+
+class Update(unittest.TestCase):
+    def test_version_check(self):
+        from bot import update
+        self.assertTrue(update.newer("v1.0.10", "v1.0.9"))      # sayı olarak, yazı olarak değil
+        self.assertFalse(update.newer("v1.0.33", "v1.0.33"))
+        self.assertFalse(update.newer("v1.0.33", "geliştirme"))
+        with mock.patch.object(update, "_get", return_value=b"v9.0.0\n"), mock.patch.object(update, "VERSION", "v1.0.0"), \
+                mock.patch.object(update.sys, "frozen", True, create=True), mock.patch.dict(update.INFO):
+            update.check()
+            self.assertEqual((update.INFO["latest"], update.INFO["available"]), ("v9.0.0", True))
+
+    def test_failed_download_keeps_app(self):
+        from bot import update
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "kick-bot"
+            exe.write_bytes(b"eski")
+            with mock.patch.object(update.sys, "executable", str(exe)), mock.patch.object(update, "_get", side_effect=OSError("bağlantı yok")), \
+                    mock.patch.dict(update.INFO, latest="v9.0.0", available=True, busy=False):
+                with self.assertRaises(RuntimeError):
+                    update.install()
+                self.assertFalse(update.INFO["busy"])
+            self.assertEqual(exe.read_bytes(), b"eski")
 
 
 if __name__ == "__main__":

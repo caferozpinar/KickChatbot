@@ -63,20 +63,14 @@ button { cursor: pointer; }
 .epanel button:hover { background: var(--raised); }
 .epanel img { height: 28px; }
 .empty { color: var(--muted); padding: 30px; text-align: center; margin: auto; }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 10; box-shadow: -8px 0 24px rgba(0,0,0,.4); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(1100px, 100%); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 10; box-shadow: -8px 0 24px rgba(0,0,0,.4); }
 .drawer .dh { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .drawer .dh b { font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .drawer .dh .x { border: 0; background: none; font-size: 18px; color: var(--muted); }
 .drawer .da { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .drawer .da button { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 3px 10px; }
 .drawer .da button.ban { color: var(--danger); } .drawer .da button.ban.sure { background: var(--danger); color: #000; }
-.drawer .db { overflow-y: auto; padding: 4px 12px 12px; flex: 1; }
-.drawer h4 { margin: 12px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
-.ev { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.ev .m { color: var(--muted); font-size: 12px; }
-.ev img { height: 22px; vertical-align: middle; }
-.act { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); margin-right: 6px; }
-.act.ban { color: var(--danger); border-color: var(--danger); } .act.timeout { color: var(--warn); border-color: var(--warn); }
+.drawer .db { flex: 1; border: 0; width: 100%; background: var(--bg); }
 .toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 7px 14px; border-radius: 8px; z-index: 40; }
 .toast.err { border-left-color: var(--danger); }
 </style>
@@ -91,8 +85,6 @@ const MAX = 200;  // sütun başına tutulan mesaj: uzun yayında sayfa ağırla
 // Sayfa üç yerde açılır: panelin Chat sekmesinde (?embed), Windows'ta üstte duran pencerede (?pip) ve Linux'ta ayrı
 // pencerede (?pin). Linux'ta pencereyi KDE kuralı üstte tutar: başlığında "kick-bot chat (üstte)" geçen pencere.
 if (new URLSearchParams(location.search).has("pin")) document.title = "kick-bot chat (üstte)";
-const ACTIONS = { delete: "mesaj silindi", timeout: "timeout", ban: "ban", inceleme: "inceleme", sil: "model sildi", serbest: "serbest" };
-const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -341,7 +333,7 @@ async function pull(slug) {
 
 async function openUser(ch, id, name, idt) {
   document.querySelectorAll(".drawer").forEach(d => d.remove());
-  const body = h("div", { class: "db" }, h("p", { class: "ev m" }, "Yükleniyor…"));
+  const body = h("iframe", { class: "db", title: "Kullanıcı geçmişi", src: "/profile?" + new URLSearchParams({ name }) });
   const banBtn = h("button", { class: "ban", onclick: () => sure(banBtn, () => act(ch, { action: "ban", user_id: id }, `${name} banlandı`), "Ban") }, "Ban");
   const drawer = h("div", { class: "drawer" },
     h("div", { class: "dh" }, badgesEl(ch.toLowerCase(), idt), h("b", { style: `color:${color(name, idt)}` }, name), h("span", { class: "tag" }, ch),
@@ -353,44 +345,6 @@ async function openUser(ch, id, name, idt) {
       h("button", { onclick: () => act(ch, { action: "unban", user_id: id }, `${name}: ceza kaldırıldı`) }, "Cezayı kaldır")),
     body);
   document.body.append(drawer);
-  const url = `/api/user?ch=${encodeURIComponent(ch)}&id=${id}`;
-  let r, kl = null;
-  const show = () => body.replaceChildren(...[
-      h("h4", null, `Olaylar (${r.violations.length})`),
-      r.violations.length ? r.violations.map(v => h("div", { class: "ev" },
-        h("div", null, h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action), h("span", { class: "m" }, [RULES[v.rule] || v.rule, v.detail, when(v.at)].filter(Boolean).join(" · "))),
-        v.evidence.filter(m => m.user_id === v.user_id).map(m => h("div", null, content(m.content)))))
-        : h("p", { class: "m" }, "Olay yok."),
-      h("h4", null, `Bu kanaldaki mesajları (${r.messages.length}) `, h("button", { disabled: kl?.busy, title: "kicklog.com'dan bu kanaldaki daha eski mesajlarını çeker (en çok 1000)", onclick: () => load(true) }, "Daha eskileri çek")),
-      ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + (m.imported ? " · kicklog" : "") + "  "), content(m.content))),
-      h("h4", null, "Diğer kanallar"), ...othersView(kl)].flat());
-  // Açılınca kicklog'dan bu kanaldaki son mesajlar eklenir ve diğer kanallardaki durum gelir; all: daha eskileri çek.
-  const load = async all => {
-    kl = { ...kl, busy: true }; show();
-    try {
-      const k = await api("/api/kicklog", { ch, user_id: id, username: name, all, others: !all });
-      if (all) toast(`Kicklog: ${k.fetched} mesaj bulundu, ${k.added} yeni eklendi`);
-      r = await api(url);
-      kl = { others: k.others || kl.others };
-    } catch (e) { kl = { others: kl.others, error: e.message }; }
-    if (drawer.isConnected) show();
-  };
-  try { r = await api(url); show(); load(false); }
-  catch (e) { body.replaceChildren(h("p", { class: "m" }, e.message)); }
-}
-const BAN_STATE = { active: "sürüyor", removed: "kaldırıldı", expired: "süresi doldu" };
-const span = d => d >= 1440 ? Math.round(d / 1440) + " gün" : d >= 60 ? Math.round(d / 60) + " saat" : d + " dk";
-function othersView(kl) {
-  if (!kl || kl.busy && !kl.others) return [h("p", { class: "m" }, "kicklog.com'dan bakılıyor…")];
-  if (!kl.others) return [h("p", { class: "m" }, kl.error || "Bilgi yok.")];
-  if (!kl.others.channels.length) return [h("p", { class: "m" }, `Başka kanalda mesajı ya da cezası görünmüyor (son ${kl.others.scanned} mesajına bakıldı).`)];
-  return [h("p", { class: "m" }, `kicklog.com · mesaj sayıları son ${kl.others.scanned} mesajından`, kl.error && ` · ${kl.error}`),
-    ...kl.others.channels.map(c => h("div", { class: "ev" },
-      h("div", null, h("a", { href: "https://kick.com/" + c.channel, target: "_blank", rel: "noopener" }, h("b", null, c.channel)),
-        h("span", { class: "m" }, "  " + [c.messages ? `${c.messages} mesaj` : "mesajı görünmüyor", c.last && "son: " + when(Date.parse(c.last) / 1000)].filter(Boolean).join(" · "))),
-      c.bans.map(b => h("div", null, h("span", { class: "act " + (b.permanent ? "ban" : "timeout"), title: [b.reason, b.unbanned_by && "kaldıran: " + b.unbanned_by].filter(Boolean).join(" · ") },
-        b.permanent ? "Ban" : "Timeout " + span(b.duration)), h("span", { class: "m" }, `${b.banned_by || "?"} · ${when(Date.parse(b.createdAt) / 1000)} · ${BAN_STATE[b.ban_status] || b.ban_status || ""}`))),
-      c.sample.length > 0 && h("details", null, h("summary", { class: "m" }, "Son mesajları"), ...c.sample.map(t => h("div", null, content(t))))))];
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".drawer, .menu, .epanel").forEach(d => d.remove()); });
 

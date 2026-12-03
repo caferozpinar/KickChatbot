@@ -2,16 +2,17 @@
 import http.server, json, os, re, threading, time, urllib.parse
 from pathlib import Path
 
-from . import autostart, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import autostart, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
+PROFILE = Path(__file__).with_name("profile.html")
 CHAT = Path(__file__).with_name("chat.html")
 
 
 def state():
     return {"config": dict(CFG), "open": db.open_count(), "notes": list(moderation.NOTES),
-            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
+            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "update": update.INFO, "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
 
 
 def violations(query):
@@ -22,25 +23,6 @@ def violations(query):
 def log_page(query):
     before = int(query["before"][0]) if query.get("before") else None
     return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50])]
-
-
-def user_history(query):
-    if query.get("ch"):  # chat penceresi başka bir kanalın kullanıcısını sorabilir
-        _use(query["ch"][0])
-    h = db.history(int(query["id"][0]))
-    return {"violations": [{**dict(v), "evidence": json.loads(v["evidence"])} for v in h["violations"]],
-            "messages": [dict(m) for m in h["messages"]]}
-
-
-def kicklog_pull(body):
-    """Kullanıcı detayı açılınca: bu kanaldaki son 100 mesaj eklenir, others ise diğer kanallardaki durum da döner. all: 1000'e kadar eski mesaj."""
-    if body.get("ch"):
-        _use(body["ch"])
-    uid, name = int(body["user_id"]), str(body["username"])[:60]
-    got = kicklog.pull(uid, name, kicklog.PAGES if body.get("all") else 2)
-    if body.get("others"):
-        got["others"] = kicklog.others(uid, name)
-    return got
 
 
 def profile(body):
@@ -70,7 +52,8 @@ def profile(body):
                 CURRENT.reset(token)
             for m in h["messages"]:
                 mine[m["id"]] = {"id": m["id"], "channel": slug, "at": m["at"], "content": m["content"], "deleted": bool(m["deleted"]), "source": "bot"}
-            out["events"] += [{"channel": slug, "at": v["at"], "kind": v["action"], "rule": v["rule"], "detail": v["detail"], "source": "bot"} for v in h["violations"]]
+            out["events"] += [{"channel": slug, "at": v["at"], "kind": v["action"], "rule": v["rule"], "detail": v["detail"], "source": "bot",
+                               "ids": [m["id"] for m in json.loads(v["evidence"]) if m.get("user_id") == uid]} for v in h["violations"]]
     out["user_id"] = uid
     try:
         rows, out["cursor"] = kicklog.search(name, body.get("user_id") if isinstance(body.get("user_id"), int) else uid, cursor, pages=2 if cursor else 4, channel=only or None)
@@ -311,7 +294,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/kicklog": kicklog_pull, "/api/autostart": set_autostart, "/api/profile": profile, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -337,8 +320,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if _bye and url.path in ("/api/state", "/api/feed"):  # panel yenilendi ya da chat penceresi hâlâ açık: kapanma
             _bye.cancel()
-        if url.path in ("/", "/chat"):
-            body = (PAGE if url.path == "/" else CHAT).read_bytes().replace(b"{{VERSION}}", VERSION.encode())
+        if url.path in ("/", "/chat", "/profile"):
+            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -348,11 +331,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(200, state())
         elif url.path == "/api/users":
             self._json(200, [dict(u) for u in db.users(urllib.parse.parse_qs(url.query).get("q", [""])[0][:50])])
-        elif url.path == "/api/user":
-            try:
-                self._json(200, user_history(urllib.parse.parse_qs(url.query)))
-            except (KeyError, ValueError, IndexError):
-                self._json(400, {"error": "Geçersiz istek"})
         elif url.path in ("/api/emotes", "/api/badges"):
             try:
                 q = urllib.parse.parse_qs(url.query)
