@@ -14,6 +14,8 @@ _SCHEMA = """
     CREATE TABLE IF NOT EXISTS bans(id TEXT PRIMARY KEY, username TEXT, channel TEXT, at REAL, permanent INTEGER, minutes INTEGER,
         banned_by TEXT, status TEXT, unbanned_by TEXT, reason TEXT);
     CREATE INDEX IF NOT EXISTS bans_name ON bans(username COLLATE NOCASE);
+    CREATE TABLE IF NOT EXISTS cross(id TEXT PRIMARY KEY, username TEXT, user_id INTEGER, channel TEXT, at REAL, banned_by TEXT,
+        kind TEXT, hit TEXT, messages TEXT, status TEXT, note TEXT);
 """
 
 

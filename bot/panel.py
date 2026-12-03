@@ -2,11 +2,12 @@
 import http.server, json, os, re, threading, time, urllib.parse
 from pathlib import Path
 
-from . import archive, autostart, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import archive, autostart, crossban, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
 PROFILE = Path(__file__).with_name("profile.html")
+CROSS = Path(__file__).with_name("crossban.html")
 CHAT = Path(__file__).with_name("chat.html")
 
 
@@ -180,23 +181,10 @@ def feed(query):
 
 
 def cross_ban(uid, name, source):
-    """Kullanıcıyı cross ban'e katılan bütün kanallarda banlar (kaynak kanal da katılıyor olmalı).
-    Her kanal kendi yazdırma moduna uyar; bir kanaldaki hata (ör. orada moderatör değilsin) diğerlerini durdurmaz."""
+    """Kullanıcıyı cross ban'e katılan bütün kanallarda banlar (kaynak kanal da katılıyor olmalı)."""
     if not CFG["cross_ban"]:
         raise ValueError("Bu kanal cross ban'e katılmıyor; Genel sayfasından aç")
-    done, dry, failed = [], [], []
-    for c in list(ROOT["channels"]):
-        CURRENT.set(c["slug"].lower())
-        if not CFG["cross_ban"] or CFG["watch"]:  # izlenen kanalda ban yetkisi yok
-            continue
-        try:
-            kick.ban(uid, f"Cross ban ({source})")
-            db.log(uid, name, "panel", 0, "ban", f"cross ban, kaynak: {source}", [])
-            (dry if CFG["dry_run"] else done).append(c["slug"])
-        except Exception as e:
-            failed.append({"slug": c["slug"], "error": str(e)[:200]})
-    CURRENT.set(source.lower())
-    return {"done": done, "dry": dry, "failed": failed}
+    return crossban.everywhere(uid, name, source)
 
 
 def _not_watch():
@@ -351,7 +339,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/backfill": backfill, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/backfill": backfill, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -377,8 +365,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if _bye and url.path in ("/api/state", "/api/feed"):  # panel yenilendi ya da chat penceresi hâlâ açık: kapanma
             _bye.cancel()
-        if url.path in ("/", "/chat", "/profile"):
-            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
+        if url.path in ("/", "/chat", "/profile", "/crossban"):
+            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -401,6 +389,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, log_page(urllib.parse.parse_qs(url.query)))
             except ValueError:
                 self._json(400, {"error": "Geçersiz istek"})
+        elif url.path == "/api/cross":
+            self._json(200, {"items": crossban.items(), "job": crossban.JOB, "watched": [s for s, _ in crossban.watched()]})
         elif url.path == "/api/channels":
             self._json(200, channels_state())
         elif url.path == "/api/feed":

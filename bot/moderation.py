@@ -1,7 +1,7 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
 import collections, contextvars, datetime, itertools, json, queue, threading, time
 
-from . import CFG, CURRENT, STATE, current, db, kick, kicklog, llm, rules, slugs
+from . import CFG, CURRENT, STATE, crossban, current, db, kick, kicklog, llm, rules, slugs
 
 
 def blacklist(targeted=False):
@@ -211,13 +211,10 @@ def mod_event(ev):
             until = time.time() + int(ev.get("duration") or 0) * 60
         db.set_status(who["id"], action, until)
         db.log(who["id"], who.get("username", "?"), "mod", 0, action, f"{by} attı" + ("" if ev.get("permanent") else f" (bitiş: {ev.get('expires_at')})"), [])
-        if CFG["watch"] and ev.get("permanent"):  # izlenen kanalda ban: mesajları reklamsa ağda ban, değilse ağdaki kanallarda "bir bak"
+        if CFG["watch"] and ev.get("permanent"):  # izlenen kanalda ban: reklamsa ağda ban; her durumda Cross ban sayfasına düşer
             rows = [dict(r) for r in db.recent(10, who["id"])]
-            if not network(rows, f"{by} banladı"):
-                src, name = current(), who.get("username", "?")
-                _each_target(lambda: db.status(who["id"]) != "ban" and db.log(
-                    who["id"], name, "bot", 0, "inceleme", f"{src} kanalında {by} banladı; reklam kalıbına uymadı, bir bak",
-                    [{**r, "content": f"[{src}] {r['content']}"} for r in rows], "open"))
+            banned = network(rows, f"{by} banladı")
+            crossban.add(current(), who.get("username", "?"), who["id"], time.time(), by, rows, "banned" if banned else "open")
 
 
 def store(ev):

@@ -174,7 +174,7 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 <script>
 "use strict";
 // Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
-const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["chat", "Chat"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"], ["aktar", "Ayar aktarma"]];
+const PAGES = [["kurulum", "Kurulum"], ["genel", "Genel"], ["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["crossban", "Cross ban"], ["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["model", "Yapay zekâ"], ["chat", "Chat"], ["inceleme", "İnceleme"], ["kayit", "Kayıtlar"], ["aktar", "Ayar aktarma"]];
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
 const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
 let userQuery = "", leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
@@ -781,6 +781,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
   },
   profil() { return [profFrame]; },
+  crossban() { return [crossFrame]; },
   aktar() {
     const box = (path, on, onchange) => h("input", { type: "checkbox", checked: on, onchange });
     const pick = (paths, sel, redraw) => XFER.map(([title, fields]) => {
@@ -938,8 +939,8 @@ function render() {
     h("span", { class: "pill " + (status.live ? "ok" : "") }, status.live == null ? "Yayın: bilinmiyor" : status.live ? "Yayın açık" : "Yayın kapalı"),
     h("span", { class: "pill " + (JSON.parse(saved).dry_run ? "warn" : "ok") }, JSON.parse(saved).dry_run ? "Yazdırma modu" : "Gerçek mod"));
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
-  document.body.classList.toggle("wide", page === "chat" || page === "profil");
-  const frame = { chat: chatFrame, profil: profFrame }[page];
+  document.body.classList.toggle("wide", page === "chat" || page === "profil" || page === "crossban");
+  const frame = { chat: chatFrame, profil: profFrame, crossban: crossFrame }[page];
   if (!(frame && $("main").contains(frame))) $("main").replaceChildren(...VIEWS[page]().flat(3).filter(Boolean));
   markDirty();
 }
@@ -997,8 +998,9 @@ function showNotes(notes) {
 }
 // Kullanıcı geçmişi ayrı bir sayfadır (chat penceresi de aynısını açar); çerçeve bir kez oluşturulur, panel yenilenirken yerinde kalır.
 const profFrame = h("iframe", { src: "/profile", class: "profframe", title: "Kullanıcı geçmişi" });
+const crossFrame = h("iframe", { src: "/crossban", class: "profframe", title: "Cross ban" });
 // İçeriği kadar uzar: iç içe kaydırma kutusu olmaz, panel sayfası kayar.
-profFrame.addEventListener("load", () => { const d = profFrame.contentDocument; new ResizeObserver(() => profFrame.style.height = d.documentElement.scrollHeight + "px").observe(d.body); });
+for (const f of [profFrame, crossFrame]) f.addEventListener("load", () => { const d = f.contentDocument; new ResizeObserver(() => f.style.height = d.documentElement.scrollHeight + "px").observe(d.body); });
 function openUser(id, name) { profFrame.src = "/profile?" + new URLSearchParams({ name }); go("profil"); }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });

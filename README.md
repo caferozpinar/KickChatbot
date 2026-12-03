@@ -34,9 +34,16 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   bulunan mesajlar kanıt olarak kaydedilir. "Takip karşılaması" açıksa BotRix gibi bir botun yeni takipçiye yazdığı
   karşılama mesajından (`@{kullanıcı} hoş geldin!` gibi) takipçinin adı alınır ve geçmişi aynı şekilde taranır.
   "Reklam botu ağına katıl" açıksa izlenen kanallarda kalıplara uyan ya da o kanalın moderatörünce banlanan reklam
-  botları burada önceden banlanır; banlanıp kalıba uymayanlar "bir bak" notuyla İnceleme'ye düşer.
+  botları burada önceden banlanır. Banlanıp kalıba uymayanlar **Cross ban** sayfasına düşer.
 - **İzleme modu:** moderatör olmadığın kanallar için. Chat ve o kanalın moderatörlerinin işlemleri kaydedilir; bot
   silme, timeout, ban ya da duyuru yapmaz.
+- **Cross ban:** izlenen kanallarda kalıcı ban yiyenlerin listesi (timeout ve silmeler gelmez). Bot açıkken atılan
+  banlar kendiliğinden düşer. **Kicklog'dan geçmiş banları çek** izlenen kanalların kicklog'daki bütün kalıcı banlarını
+  getirir ve her kişinin o kanaldaki mesajlarını reklam botu kalıplarından geçirir: uyanlar **Reklam botları**
+  sekmesine (tek tek ya da **Hepsini cross banla**), diğerleri mesajlarıyla birlikte **İncelenecek** sekmesine gider.
+  Yayıncıya hakaret gibi ciddi olanları **Cross ban**, gerisini **Geç** ile kapatırsın. Cross ban, Genel sayfasında
+  cross ban'e katılan moderasyon kanallarında banlar (yazdırma modundaki kanalda yalnızca kaydedilir). Kalıp
+  ekledikten sonra çekme düğmesine yeniden basınca açıktaki kayıtlar yeni kalıplarla tekrar sınıflanır.
 - **Spam:** son birkaç dakikada (ayarlanır, 5 dk) benzer mesajı tekrar tekrar yazana timeout atar. Arada farklı bir şey
   yazmak, sona kelime eklemek ya da boşluk oynatmak seriyi bozmaz. Açılıp kapatılabilir.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar. Açılıp kapatılabilir.
