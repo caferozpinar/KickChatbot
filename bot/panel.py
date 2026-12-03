@@ -2,7 +2,7 @@
 import http.server, json, os, re, threading, time, urllib.parse
 from pathlib import Path
 
-from . import autostart, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import archive, autostart, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
@@ -25,19 +25,31 @@ def log_page(query):
     return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50])]
 
 
+def _ban(b):
+    """Kicklog ban kaydı -> profil olayı (arşivdeki satır da aynı biçime getirilir)."""
+    if "createdAt" in b:
+        b = {"id": b.get("_id"), "channel": b["channel_slug"].lower(), "at": kicklog.epoch(b["createdAt"]), "permanent": b.get("permanent"),
+             "minutes": b.get("duration"), "banned_by": b.get("banned_by"), "status": b.get("ban_status"), "unbanned_by": b.get("unbanned_by"), "reason": b.get("reason")}
+    return {"id": b["id"], "channel": b["channel"], "at": b["at"], "kind": "ban" if b["permanent"] else "timeout", "minutes": b["minutes"],
+            "by": b["banned_by"], "status": b["status"], "unbanned_by": b["unbanned_by"], "reason": b["reason"], "source": "kicklog"}
+
+
 def profile(body):
     """Kullanıcı profili: bütün kanallardaki mesajları (silinenler işaretli) ve ban/timeout'ları.
-    Kaynaklar: botun kendi kanallarındaki kayıtları ve kicklog.com. channel ya da cursor verilirse yalnızca kicklog'dan
-    o kanalın / daha eski mesajlar gelir."""
+    Kaynaklar: botun kendi kanallarındaki kayıtları, kicklog arşivi (daha önce yüklenenler) ve kicklog.com. Kicklog'dan gelen
+    her şey arşive yazılır. channel: yalnızca o kanalın mesajları; cursor: daha eskileri; before: o andan hemen önceki mesajlar."""
     name = str(body["name"]).strip().lstrip("@")
     if not re.fullmatch(r"[\w.-]{1,50}", name):
         raise ValueError("Geçerli bir kullanıcı adı yaz")
-    cursor, only = body.get("cursor"), str(body.get("channel") or "").lower()
+    cursor, only, before = body.get("cursor"), str(body.get("channel") or "").lower(), body.get("before")
     if only and not re.fullmatch(r"[\w-]{1,50}", only):
         raise ValueError("Geçersiz kanal")
     if cursor is not None and not (isinstance(cursor, dict) and all(k in ("cursorTs", "cursorDocId") for k in cursor)):
         raise ValueError("Geçersiz imleç")
-    out, uid, mine = {"name": name, "messages": [], "events": [], "cursor": None, "stats": None, "errors": [], "channels": slugs()}, None, {}
+    if before is not None and not (isinstance(before, (int, float)) and only):
+        raise ValueError("Geçersiz zaman")
+    out, mine = {"name": name, "messages": [], "events": [], "cursor": None, "stats": None, "errors": [], "channels": slugs()}, {}
+    uid = body.get("user_id") if isinstance(body.get("user_id"), int) else None
     first = not cursor and not only
     if first:
         for slug in slugs():
@@ -54,29 +66,43 @@ def profile(body):
                 mine[m["id"]] = {"id": m["id"], "channel": slug, "at": m["at"], "content": m["content"], "deleted": bool(m["deleted"]), "source": "bot"}
             out["events"] += [{"channel": slug, "at": v["at"], "kind": v["action"], "rule": v["rule"], "detail": v["detail"], "source": "bot",
                                "ids": [m["id"] for m in json.loads(v["evidence"]) if m.get("user_id") == uid]} for v in h["violations"]]
-    out["user_id"] = uid
+    def add(rows):
+        for r in rows:
+            m = mine.setdefault(r["id"], {"id": r["id"], "channel": r["channel"], "at": r["at"], "content": r["content"], "deleted": False, "source": "kicklog"})
+            m["deleted"] = m["deleted"] or bool(r["deleted"])
+    bans = {}
+    if first:
+        add(archive.messages(name, uid))
+        bans = {b["id"]: _ban(b) for b in archive.bans(name)}
     try:
-        rows, out["cursor"] = kicklog.search(name, body.get("user_id") if isinstance(body.get("user_id"), int) else uid, cursor, pages=2 if cursor else 4, channel=only or None)
-        for slug in {r["channel"].lower() for r in rows} & set(slugs()):  # kendi kanallarındaki mesajlar kayda da eklenir
+        if before is not None:  # cezadan hemen önceki mesajlar: imleç o ana konur, 2023'e kadar geriye bakılır
+            cursor = {"cursorTs": int((before + 5) * 1000)}
+        rows, nxt = kicklog.search(name, uid, cursor, pages=1 if before is not None else 2 if cursor else 4, channel=only or None)
+        rows = [{**r, "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"])} for r in rows]
+        new = archive.save_messages(rows)
+        for slug in {r["channel"] for r in rows} & set(slugs()):  # kendi kanallarındaki mesajlar kanal kaydına da eklenir
             token = CURRENT.set(slug)
             try:
-                for r in rows:
-                    if r["channel"].lower() == slug and r["user_id"]:
-                        db.import_messages(r["user_id"], [(r["id"], r["username"], r["content"], r["deleted"], kicklog.epoch(r["at"]))])
+                db.import_messages(rows[0]["user_id"], [(r["id"], r["username"], r["content"], r["deleted"], r["at"]) for r in rows if r["channel"] == slug])
             finally:
                 CURRENT.reset(token)
-        for r in rows:
-            m = mine.setdefault(r["id"], {"id": r["id"], "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"]), "content": r["content"], "deleted": False, "source": "kicklog"})
-            m["deleted"] = m["deleted"] or r["deleted"]
-            out["name"] = r["username"]
+        add(rows)
+        if rows:
+            out["name"], uid = rows[0]["username"], uid or rows[0]["user_id"]
+        if before is None:
+            if only and nxt and rows and not new and uid and (oldest := archive.oldest(uid, only)):
+                nxt = {"cursorTs": min(nxt["cursorTs"], int(oldest * 1000))}  # bu kısım zaten arşivde: arşivin gerisinden devam
+            out["cursor"] = nxt
         if first:
             time.sleep(1)
-            out["events"] += [{"channel": b["channel_slug"].lower(), "at": kicklog.epoch(b["createdAt"]), "kind": "ban" if b.get("permanent") else "timeout",
-                               "minutes": b.get("duration"), "by": b.get("banned_by"), "status": b.get("ban_status"), "unbanned_by": b.get("unbanned_by"),
-                               "reason": b.get("reason"), "source": "kicklog"} for b in kicklog.bans(name)]
+            fresh = [_ban(b) for b in kicklog.bans(name)]
+            archive.save_bans(name, fresh)
+            bans.update({b["id"]: b for b in fresh})
             out["stats"] = kicklog.stats(name)
-    except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kendi kayıtları gösterilir
+    except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kayıtları ve arşiv gösterilir
         out["errors"].append(str(e) if str(e).startswith("kicklog") else f"kicklog: {e}")
+    out["user_id"] = uid
+    out["events"] += bans.values()
     out["messages"] = sorted(mine.values(), key=lambda m: m["at"], reverse=True)
     out["events"].sort(key=lambda e: e["at"], reverse=True)
     return out

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import bot
-from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
+from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, archive, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
 
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
@@ -181,9 +181,11 @@ def use_test_config(test, cfg=TEST_CFG):
     def restore():
         bot.ROOT.clear(); bot.ROOT.update(snap[0]); bot._SETTINGS.clear(); bot._SETTINGS.update(snap[1])
     test.addCleanup(restore)
-    patch = mock.patch.object(bot, "CONFIG", pathlib.Path(tempfile.mkdtemp()) / "config.json")  # kayıt gerçek dosyaya gitmesin
-    patch.start()
-    test.addCleanup(patch.stop)
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    for patch in (mock.patch.object(bot, "CONFIG", tmp / "config.json"),  # kayıt gerçek dosyaya gitmesin
+                  mock.patch.object(archive, "DATA", tmp), mock.patch.object(archive, "_con", None)):
+        patch.start()
+        test.addCleanup(patch.stop)
     bot.load_flat(copy.deepcopy(cfg))
     CURRENT.set("test")
     STATE["running"] = True
@@ -520,7 +522,7 @@ class Handle(unittest.TestCase):
         msg = lambda mid, ch, gone=False: {"kick_message_id": mid, "sender": {"id": 90, "username": "Eski"}, "content": "x",
                                            "createdAt": "2026-12-01T10:00:00Z", "channel_slug": ch, "is_deleted": gone}
         search = {"success": True, "results": [msg("m1", "test"), msg("m2", "a", True)], "pagination": {"hasNext": False}}
-        ban = {"channel_slug": "c", "banned_by": "BotRix", "permanent": False, "duration": 60, "ban_status": "expired", "createdAt": "2026-11-01T00:00:00Z"}
+        ban = {"_id": "b1", "channel_slug": "c", "banned_by": "BotRix", "permanent": False, "duration": 60, "ban_status": "expired", "createdAt": "2026-11-01T00:00:00Z"}
         with mock.patch("bot.kicklog._get", side_effect=[search, {"success": True, "bans": [ban], "totalPages": 1}, {"success": True, "stats": {"timeouts": 1}}]), \
                 mock.patch("bot.kicklog.time.sleep"), mock.patch("bot.panel.time.sleep"):
             out = panel.profile({"name": "@eski"})
@@ -529,6 +531,13 @@ class Handle(unittest.TestCase):
                          [("m1", "test", True, "bot"), ("m2", "a", True, "kicklog")])  # aynı mesaj bir kez, silinme iki kaynaktan
         self.assertEqual([(e["channel"], e["kind"], e.get("minutes"), e.get("ids")) for e in out["events"]],
                          [("test", "delete", None, ["m1"]), ("c", "timeout", 60, None)])  # botun kaydı ilgili mesajıyla
+        with mock.patch("bot.kicklog._get", side_effect=RuntimeError("kicklog: kapalı")):
+            again = panel.profile({"name": "eski"})                 # kicklog'a ulaşılamasa da arşivden gelir
+        self.assertIn("m2", [m["id"] for m in again["messages"]])
+        self.assertEqual([e["kind"] for e in again["events"] if e["source"] == "kicklog"], ["timeout"])
+        with mock.patch("bot.kicklog._get", return_value=search) as get:
+            panel.profile({"name": "eski", "channel": "a", "before": 1000.0})
+        self.assertEqual(get.call_args.args[1]["cursorTs"], 1005000)   # cezadan hemen öncesi aranır
         with self.assertRaises(ValueError):
             panel.profile({"name": "a b"})
 
