@@ -41,3 +41,14 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: version.txt
+  # Yeni sürüm yayınlandıktan sonra yalnızca son 3 release kalır; eskiler silinir (git etiketleri yerinde kalır).
+  cleanup:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: >
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt
+          --jq 'sort_by(.createdAt) | reverse | .[3:][] | .tagName'
+          | xargs -r -n1 gh release delete --repo "$GITHUB_REPOSITORY" --yes

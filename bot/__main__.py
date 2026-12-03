@@ -90,7 +90,7 @@ def main():
         threading.Thread(target=announcer.run, daemon=True).start()
         threading.Thread(target=chat_loop, daemon=True).start()
         update.cleanup()
-        threading.Thread(target=update.check, daemon=True).start()
+        threading.Thread(target=update.watch, daemon=True).start()
         try:
             autostart.refresh()
         except OSError as e:
