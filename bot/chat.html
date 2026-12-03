@@ -177,6 +177,7 @@ let shown = null;
 try { shown = JSON.parse(localStorage.getItem("chat.shown")); } catch (e) {}
 const isShown = slug => !shown || shown.includes(slug);
 
+const watchOn = ch => channels.find(c => c.slug.toLowerCase() === ch.toLowerCase())?.watch;  // izleme modu: moderasyon düğmeleri yok
 const crossOn = ch => channels.find(c => c.slug.toLowerCase() === ch.toLowerCase())?.cross_ban;
 async function act(ch, body, done) {
   try {
@@ -214,7 +215,7 @@ function lineEl(ch, m) {
     ["Ban (bu kanal)", () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)],
     ...(crossOn(ch) ? [["Cross ban (bütün kanallar)", () => act(ch, { action: "crossban", user_id: m.user_id }, `${m.username} cross ban`)]] : [])]) }, icon("ban"));
   return h("div", { class: "line" + (m.deleted ? " del" : ""), "data-id": m.id, title: clock(m.at) },
-    h("span", { class: "qa" },
+    !watchOn(ch) && h("span", { class: "qa" },
       h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban),
     badgesEl(ch, idt),
     h("button", { class: "u", style: `color:${color(m.username, idt)}`, onclick: () => openUser(ch, m.user_id, m.username, idt) }, m.username),
@@ -289,7 +290,8 @@ function drawHead(c) {
     h("span", { class: "name" }, c.slug),
     c.live && h("span", { class: "tag live" }, "CANLI"),
     h("span", { class: "tag" + (c.running ? "" : " warn"), title: c.running ? "Moderasyon çalışıyor" : "Moderasyon durdurulmuş; mesajlar yine görünür" }, c.running ? "bot açık" : "bot kapalı"),
-    c.dry_run && h("span", { class: "tag warn", title: "Bu kanalda aksiyonlar uygulanmaz, yalnızca kaydedilir" }, "yazdırma")].filter(Boolean));
+    c.watch && h("span", { class: "tag", title: "Moderatör olmadığın kanal: yalnızca izlenir ve kaydedilir" }, "izleme"),
+    c.dry_run && !c.watch && h("span", { class: "tag warn", title: "Bu kanalda aksiyonlar uygulanmaz, yalnızca kaydedilir" }, "yazdırma")].filter(Boolean));
 }
 
 function drawTop() {
@@ -344,28 +346,51 @@ async function openUser(ch, id, name, idt) {
   const drawer = h("div", { class: "drawer" },
     h("div", { class: "dh" }, badgesEl(ch.toLowerCase(), idt), h("b", { style: `color:${color(name, idt)}` }, name), h("span", { class: "tag" }, ch),
       h("button", { class: "x", title: "Kapat (Esc)", onclick: () => drawer.remove() }, "×")),
-    h("div", { class: "da" },
+    !watchOn(ch) && h("div", { class: "da" },
       ...TIMEOUTS.slice(1, 4).map(([l, min]) => h("button", { onclick: () => act(ch, { action: "timeout", user_id: id, minutes: min }, `${name}: ${l} timeout`) }, l)),
       banBtn,
       crossOn(ch) && (() => { const b = h("button", { class: "ban", title: "Cross ban'e katılan bütün kanallarda kalıcı ban", onclick: () => sure(b, () => act(ch, { action: "crossban", user_id: id }, `${name} cross ban`), "Cross ban") }, "Cross ban"); return b; })(),
       h("button", { onclick: () => act(ch, { action: "unban", user_id: id }, `${name}: ceza kaldırıldı`) }, "Cezayı kaldır")),
     body);
   document.body.append(drawer);
-  try {
-    const r = await api(`/api/user?ch=${encodeURIComponent(ch)}&id=${id}`);
-    body.replaceChildren(...[
+  const url = `/api/user?ch=${encodeURIComponent(ch)}&id=${id}`;
+  let r, kl = null;
+  const show = () => body.replaceChildren(...[
       h("h4", null, `Olaylar (${r.violations.length})`),
       r.violations.length ? r.violations.map(v => h("div", { class: "ev" },
         h("div", null, h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action), h("span", { class: "m" }, [RULES[v.rule] || v.rule, v.detail, when(v.at)].filter(Boolean).join(" · "))),
         v.evidence.filter(m => m.user_id === v.user_id).map(m => h("div", null, content(m.content)))))
         : h("p", { class: "m" }, "Olay yok."),
-      h("h4", null, `Mesajlar (${r.messages.length}) `, h("button", { title: "kicklog.com'daki eski mesajlarını çekip buraya ekler", onclick: async e => {
-        const b = e.target; b.disabled = true; b.textContent = "Çekiliyor…";
-        try { const k = await api("/api/kicklog", { ch, user_id: id, username: name }); toast(`Kicklog: ${k.fetched} mesaj bulundu, ${k.added} yeni eklendi`); if (drawer.isConnected) openUser(ch, id, name, idt); }
-        catch (err) { toast(err.message, true); b.disabled = false; b.textContent = "Kicklog'dan çek"; }
-      } }, "Kicklog'dan çek")),
-      ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + (m.imported ? " · kicklog" : "") + "  "), content(m.content)))].flat());
-  } catch (e) { body.replaceChildren(h("p", { class: "m" }, e.message)); }
+      h("h4", null, `Bu kanaldaki mesajları (${r.messages.length}) `, h("button", { disabled: kl?.busy, title: "kicklog.com'dan bu kanaldaki daha eski mesajlarını çeker (en çok 1000)", onclick: () => load(true) }, "Daha eskileri çek")),
+      ...r.messages.map(m => h("div", { class: "ev" }, h("span", { class: "m" }, when(m.at) + (m.imported ? " · kicklog" : "") + "  "), content(m.content))),
+      h("h4", null, "Diğer kanallar"), ...othersView(kl)].flat());
+  // Açılınca kicklog'dan bu kanaldaki son mesajlar eklenir ve diğer kanallardaki durum gelir; all: daha eskileri çek.
+  const load = async all => {
+    kl = { ...kl, busy: true }; show();
+    try {
+      const k = await api("/api/kicklog", { ch, user_id: id, username: name, all, others: !all });
+      if (all) toast(`Kicklog: ${k.fetched} mesaj bulundu, ${k.added} yeni eklendi`);
+      r = await api(url);
+      kl = { others: k.others || kl.others };
+    } catch (e) { kl = { others: kl.others, error: e.message }; }
+    if (drawer.isConnected) show();
+  };
+  try { r = await api(url); show(); load(false); }
+  catch (e) { body.replaceChildren(h("p", { class: "m" }, e.message)); }
+}
+const BAN_STATE = { active: "sürüyor", removed: "kaldırıldı", expired: "süresi doldu" };
+const span = d => d >= 1440 ? Math.round(d / 1440) + " gün" : d >= 60 ? Math.round(d / 60) + " saat" : d + " dk";
+function othersView(kl) {
+  if (!kl || kl.busy && !kl.others) return [h("p", { class: "m" }, "kicklog.com'dan bakılıyor…")];
+  if (!kl.others) return [h("p", { class: "m" }, kl.error || "Bilgi yok.")];
+  if (!kl.others.channels.length) return [h("p", { class: "m" }, `Başka kanalda mesajı ya da cezası görünmüyor (son ${kl.others.scanned} mesajına bakıldı).`)];
+  return [h("p", { class: "m" }, `kicklog.com · mesaj sayıları son ${kl.others.scanned} mesajından`, kl.error && ` · ${kl.error}`),
+    ...kl.others.channels.map(c => h("div", { class: "ev" },
+      h("div", null, h("a", { href: "https://kick.com/" + c.channel, target: "_blank", rel: "noopener" }, h("b", null, c.channel)),
+        h("span", { class: "m" }, "  " + [c.messages ? `${c.messages} mesaj` : "mesajı görünmüyor", c.last && "son: " + when(Date.parse(c.last) / 1000)].filter(Boolean).join(" · "))),
+      c.bans.map(b => h("div", null, h("span", { class: "act " + (b.permanent ? "ban" : "timeout"), title: [b.reason, b.unbanned_by && "kaldıran: " + b.unbanned_by].filter(Boolean).join(" · ") },
+        b.permanent ? "Ban" : "Timeout " + span(b.duration)), h("span", { class: "m" }, `${b.banned_by || "?"} · ${when(Date.parse(b.createdAt) / 1000)} · ${BAN_STATE[b.ban_status] || b.ban_status || ""}`))),
+      c.sample.length > 0 && h("details", null, h("summary", { class: "m" }, "Son mesajları"), ...c.sample.map(t => h("div", null, content(t))))))];
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".drawer, .menu, .epanel").forEach(d => d.remove()); });
 

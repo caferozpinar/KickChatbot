@@ -33,9 +33,14 @@ def user_history(query):
 
 
 def kicklog_pull(body):
+    """Kullanıcı detayı açılınca: bu kanaldaki son 100 mesaj eklenir, others ise diğer kanallardaki durum da döner. all: 1000'e kadar eski mesaj."""
     if body.get("ch"):
         _use(body["ch"])
-    return kicklog.pull(int(body["user_id"]), str(body["username"])[:60])
+    uid, name = int(body["user_id"]), str(body["username"])[:60]
+    got = kicklog.pull(uid, name, kicklog.PAGES if body.get("all") else 2)
+    if body.get("others"):
+        got["others"] = kicklog.others(uid, name)
+    return got
 
 
 def test(body):
@@ -47,7 +52,7 @@ def test(body):
 
 def spam_test(body):
     """İki metnin benzerliği ve bu benzerlikte spam sayacına ne olacağı."""
-    pct = rules.similarity(str(body["a"]), str(body["b"]))
+    pct = rules.spam_similarity(str(body["a"]), str(body["b"]))
     return {"percent": pct, "similar": pct >= CFG["spam"]["similarity_percent"]}
 
 
@@ -69,7 +74,7 @@ def channels_state():
     out = []
     for c in list(ROOT["channels"]):
         CURRENT.set(c["slug"].lower())
-        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"], "cross_ban": CFG["cross_ban"]})
+        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"], "cross_ban": CFG["cross_ban"], "watch": CFG["watch"]})
     return out
 
 
@@ -86,7 +91,7 @@ def cross_ban(uid, name, source):
     done, dry, failed = [], [], []
     for c in list(ROOT["channels"]):
         CURRENT.set(c["slug"].lower())
-        if not CFG["cross_ban"]:
+        if not CFG["cross_ban"] or CFG["watch"]:  # izlenen kanalda ban yetkisi yok
             continue
         try:
             kick.ban(uid, f"Cross ban ({source})")
@@ -96,6 +101,11 @@ def cross_ban(uid, name, source):
             failed.append({"slug": c["slug"], "error": str(e)[:200]})
     CURRENT.set(source.lower())
     return {"done": done, "dry": dry, "failed": failed}
+
+
+def _not_watch():
+    if CFG["watch"]:
+        raise ValueError("Bu kanal izleme modunda: moderatör olmadığın için silme, timeout ve ban yapılamaz")
 
 
 def chat_action(body):
@@ -108,6 +118,7 @@ def chat_action(body):
             raise ValueError("Mesaj boş ya da 500 karakterden uzun")
         kick.send(text)
         return {"dry": dry}
+    _not_watch()
     if act == "delete":
         row = db.message(str(body["message_id"]))
         if row is None:
@@ -146,6 +157,8 @@ def action(body):
     if v is None:
         raise ValueError("Kayıt bulunamadı")
     evidence, act = json.loads(v["evidence"]), body["action"]
+    if act in ("delete", "timeout", "ban", "unban", "crossban"):
+        _not_watch()
     users = {v["user_id"]: v["username"], **{m["user_id"]: m["username"] for m in evidence}}
     dry = " (yazdırma modu, uygulanmadı)" if CFG["dry_run"] else ""
     if act in ("close", "reopen"):

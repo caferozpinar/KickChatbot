@@ -1,7 +1,7 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
 import collections, contextvars, datetime, itertools, json, queue, threading, time
 
-from . import CFG, STATE, current, db, kick, kicklog, llm, rules
+from . import CFG, CURRENT, STATE, current, db, kick, kicklog, llm, rules, slugs
 
 
 def blacklist(targeted=False):
@@ -93,10 +93,11 @@ def helper(ev):
 
 
 def scan_history(me):
-    """Kanalda ilk kez yazanın başka kanallardaki mesajlarına (kicklog) bakar; reklam botu kalıbı varsa banlar, bulunanlar kanıt olur."""
-    uid, name, b = me["user_id"], me["username"], CFG["bots"]
+    """Kanalda ilk kez yazanın ya da yeni takipçinin başka kanallardaki mesajlarına (kicklog) bakar; reklam botu kalıbı varsa banlar,
+    bulunan mesajlar kanıt olur. me: {id, user_id, username, content}; takipçide id ve user_id None (kimlik kicklog'dan alınır)."""
+    name, b = me["username"], CFG["bots"]
     try:
-        rows = kicklog.history(uid, name)
+        rows = kicklog.history(name, me["user_id"])
     except Exception as e:  # kicklog'a ulaşılamadı: kişi normal kurallarla denetlenmeye devam eder
         return print(f"[geçmiş tarama] {name}: kicklog hatası: {e}", flush=True)
     pats = rules.bot_patterns(b)
@@ -105,11 +106,12 @@ def scan_history(me):
         return print(f"[geçmiş tarama] {name}: {len(rows)} mesaj, reklam yok", flush=True)
     if not STATE["running"] or not b["enabled"]:  # tarama sürerken kanal durdurulduysa
         return
-    found = hits[0][1]
-    evidence = [me] + [{**r, "content": f"[{r['channel']}] {r['content']}"} for r, _ in hits[:10]]
-    db.log(uid, name, "bot", 0, "ban", f"{found} (başka kanallardaki {len(hits)} mesajında)", evidence)
+    uid, found = me["user_id"] or hits[0][0]["user_id"], hits[0][1]
+    evidence = ([me] if me["id"] else []) + [{**r, "content": f"[{r['channel']}] {r['content']}"} for r, _ in hits[:10]]
+    db.log(uid, hits[0][0]["username"], "bot", 0, "ban", f"{found} (başka kanallardaki {len(hits)} mesajında" + ("" if me["id"] else ", yeni takipçi") + ")", evidence)
     print(f"[geçmiş tarama] {name}: başka kanallarda {len(hits)} reklam mesajı ('{found}'), ban", flush=True)
-    kick.delete(me["id"])
+    if me["id"]:
+        kick.delete(me["id"])
     kick.ban(uid, "Reklam botu (başka kanallardaki mesajları)")
 
 
@@ -128,6 +130,47 @@ def _scanner():
 threading.Thread(target=_scanner, name="gecmis-tarama", daemon=True).start()
 
 
+_net_banned = set()  # (kanal, kullanıcı): ağdan ban atıldı (deneme modunda durum tablosu yazılmadığı için tekrar atılmasın)
+
+
+def _each_target(fn):
+    """Reklam botu ağına katılan her moderasyon kanalında (bağlamdaki kanal hariç) fn() çalışır; dönen değerlerin listesi."""
+    src, out = current(), []
+    for slug in slugs():
+        if slug == src:
+            continue
+        def run(slug=slug):
+            CURRENT.set(slug)
+            b = CFG["bots"]
+            if not CFG["watch"] and STATE["running"] and b["enabled"] and b["network"]:
+                out.append(fn())
+        contextvars.copy_context().run(run)
+    return out
+
+
+def network(rows, why):
+    """İzlenen kanaldaki mesajları ağdaki moderasyon kanallarının reklam kalıplarıyla dener; uyduğu kanalda önceden ban atar.
+    Bir kanalda bile uyduysa True. rows: aynı kişinin mesajları (id, user_id, username, content)."""
+    if not rows:
+        return False
+    src, uid, name = current(), rows[0]["user_id"], rows[-1]["username"]
+
+    def check():
+        b = CFG["bots"]
+        hits = [(r, f) for r in rows if (f := rules.bot_hit(r["content"], *rules.bot_patterns(b), b["similarity_percent"]))]
+        if not hits:
+            return False
+        if db.status(uid) == "ban" or (current(), uid) in _net_banned:
+            return True
+        _net_banned.add((current(), uid))
+        db.log(uid, name, "bot", 0, "ban", f"{hits[0][1]} ({src} kanalında yakalandı{', ' + why if why else ''})",
+               [{**r, "content": f"[{src}] {r['content']}"} for r, _ in hits])
+        print(f"[reklam ağı] {name}: {src} kanalında reklam ('{hits[0][1]}') -> {current()} kanalında ban", flush=True)
+        _spawn(kick.ban, uid, f"Reklam botu ({src} kanalında yakalandı)")
+        return True
+    return any(_each_target(check))
+
+
 def mod_event(ev):
     """Başka bir moderatörün (ya da senin Kick arayüzünden) yaptığı silme/timeout/ban olayı.
     Silinen mesaj yasaklı kelime sayacına eklenir; sayaç dolunca bot timeout/ban atar. Timeout ve ban yalnızca kaydedilir."""
@@ -144,6 +187,10 @@ def mod_event(ev):
         if row is None or row["exempt"]:  # tanımadığımız mesaj ya da muaf kişi
             return
         uid, name = row["user_id"], row["username"]
+        if CFG["watch"]:  # izlenen kanal: yalnızca kayıt; silinen mesaj reklamsa ağdaki kanallarda ban
+            db.log(uid, name, "mod", 0, "delete", "mesajı kanalın moderatörü sildi", [row])
+            network([dict(row)], "mesajı silindi")
+            return
         count = db.bump(uid, "blacklist")
         action = rules.blacklist_action(count, CFG["blacklist"]["strikes_before_timeout"])
         db.log(uid, name, "mod", count, action, "mesajı başka bir moderatör sildi", [row])
@@ -164,6 +211,13 @@ def mod_event(ev):
             until = time.time() + int(ev.get("duration") or 0) * 60
         db.set_status(who["id"], action, until)
         db.log(who["id"], who.get("username", "?"), "mod", 0, action, f"{by} attı" + ("" if ev.get("permanent") else f" (bitiş: {ev.get('expires_at')})"), [])
+        if CFG["watch"] and ev.get("permanent"):  # izlenen kanalda ban: mesajları reklamsa ağda ban, değilse ağdaki kanallarda "bir bak"
+            rows = [dict(r) for r in db.recent(10, who["id"])]
+            if not network(rows, f"{by} banladı"):
+                src, name = current(), who.get("username", "?")
+                _each_target(lambda: db.status(who["id"]) != "ban" and db.log(
+                    who["id"], name, "bot", 0, "inceleme", f"{src} kanalında {by} banladı; reklam kalıbına uymadı, bir bak",
+                    [{**r, "content": f"[{src}] {r['content']}"} for r in rows], "open"))
 
 
 def handle(ev):
@@ -175,15 +229,24 @@ def handle(ev):
     db.clear_status(uid)
     if not STATE["running"]:  # durdurulmuş kanalın mesajları yalnızca kaydedilir (chat penceresi için)
         return
+    if CFG["watch"]:  # izlenen kanal: kural, komut ve ceza yok; reklamsa ağdaki moderasyon kanallarında ban
+        if not exempt:
+            network([{"id": mid, "user_id": uid, "username": name, "content": text}], "")
+        return
     if CFG["nick"] and rules.mentions(text, CFG["nick"]) and name.lower() != CFG["nick"].lower():
         notify("etiket", uid, name, text)
     if helper(ev):
         return
+    bt = CFG["bots"]
+    if bt["enabled"] and bt["welcome_enabled"] and name.lower() == bt["welcome_sender"].lower() \
+            and (follower := rules.welcome_name(text, bt["welcome_text"])):  # takip karşılaması: yeni takipçinin geçmişine bak
+        print(f"[takip] {follower}: geçmişi taranacak", flush=True)
+        _scans.put((contextvars.copy_context(), {"id": None, "user_id": None, "username": follower, "content": ""}))
+        return
     if not exempt:
         last = db.recent(2, uid)[:-1]
-        if last and time.time() - last[0]["at"] > CFG["reset_seconds"]:  # uzun süre yazmayanın caps ve spam serisi baştan başlar
+        if last and time.time() - last[0]["at"] > CFG["reset_seconds"]:  # uzun süre yazmayanın caps serisi baştan başlar
             db.reset(uid, "caps")
-            db.reset(uid, "spam")
         me = {"id": mid, "user_id": uid, "username": name, "content": text}
         b = CFG["bots"]
         found = b["enabled"] and rules.bot_hit(text, *rules.bot_patterns(b), b["similarity_percent"])
@@ -230,24 +293,22 @@ def handle(ev):
                 print(f"[hedefli kelime] {name}: {text!r} -> '{word}', incelemeye alındı", flush=True)
                 db.log(uid, name, "hedefli", 0, "inceleme", word, rows, "open")
         sp = CFG["spam"]
-        if sp["enabled"] and len(rules.normalize(text).split()) >= sp["min_words"]:  # emote'lu/kısa mesaj sayacı ne artırır ne sıfırlar
-            # Önceki mesaj: bu kullanıcının, yalnızca emotelerden oluşmayan son mesajı.
-            prev = next((m for m in reversed(db.recent(10, uid)[:-1]) if rules.normalize(m["content"]).split()), None)
-            if prev:
-                sim = rules.similarity(prev["content"], text)
-                if sim < sp["similarity_percent"] or time.time() - prev["at"] > CFG["reset_seconds"]:  # araya emote girse de eski mesaj tekrar sayılmaz
-                    db.reset(uid, "spam")
-                else:
-                    count = db.bump(uid, "spam")
-                    print(f"[spam] {name}: {text!r} -> önceki mesaja %{sim} benzer, sayaç {count}/{sp['repeat_count'] - 1}", flush=True)
-                    if count >= sp["repeat_count"] - 1:  # 3 mesaj = 2 benzer çift
-                        db.log(uid, name, "spam", count, "timeout", f"{sp['repeat_count']} kez tekrar, son benzerlik %{sim}", db.recent(sp["repeat_count"], uid))
-                        db.reset(uid, "spam")
-                        kick.timeout(uid, sp["timeout_minutes"], "Spam")
-                        if sp["warning"]:
-                            kick.send(f"@{name} {sp['warning']}")
-                        return
-        if rules.is_caps(text, CFG["caps"]["min_letters"]):
+        if sp["enabled"] and len(rules.normalize(text).split()) >= sp["min_words"]:  # emote'lu/kısa mesaj sayılmaz
+            # Son window_minutes dakikadaki benzer mesajlar sayılır; arada farklı bir şey yazmak seriyi bozmaz.
+            # Son spam cezasından önceki mesajlar sayılmaz: timeout bitince eski mesajlar yüzünden hemen tekrar ceza yemesin.
+            after = max(time.time() - sp["window_minutes"] * 60, db.last_log(uid, "spam"))
+            same = [m for m in db.since(uid, after) if m["id"] != mid and len(rules.normalize(m["content"]).split()) >= sp["min_words"]
+                    and rules.spam_similarity(m["content"], text) >= sp["similarity_percent"]]
+            if same:
+                print(f"[spam] {name}: {text!r} -> son {sp['window_minutes']} dk içinde {len(same)} benzer mesaj, sınır {sp['repeat_count'] - 1}", flush=True)
+            if len(same) >= sp["repeat_count"] - 1:  # 3 mesaj = bu mesaj + 2 benzeri
+                db.log(uid, name, "spam", len(same) + 1, "timeout", f"son {sp['window_minutes']} dk içinde {len(same) + 1} benzer mesaj",
+                       same[-(sp["repeat_count"] - 1):] + [me])
+                kick.timeout(uid, sp["timeout_minutes"], "Spam")
+                if sp["warning"]:
+                    kick.send(f"@{name} {sp['warning']}")
+                return
+        if CFG["caps"]["enabled"] and rules.is_caps(text, CFG["caps"]["min_letters"]):
             count = db.bump(uid, "caps")
             print(f"[caps] {name}: {text!r} -> ardışık caps #{count}", flush=True)
             if count >= CFG["caps"]["streak"]:
