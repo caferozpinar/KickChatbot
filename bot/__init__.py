@@ -32,33 +32,34 @@ VERSION = _V.read_text().strip() if _V.exists() else "geliştirme"  # derlemede 
 
 # Yeni kurulumun ayarı: güvenli taraf (yazdırma modu açık, model kapalı, liste boş).
 DEFAULT = {
-    "dry_run": True, "nick": "", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False,
+    "dry_run": True, "nick": "", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False, "watch": False,  # watch: moderatör olmadığın kanal, yalnızca izlenir ve kaydedilir
     "channel": "", "channels": [], "running": [],
     "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [], "allowed": [], "decay_minutes": 30},
-    "caps": {"streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "lütfen büyük harfle yazma."},
+    "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "lütfen büyük harfle yazma."},
     "llm": {"enabled": False, "url": "http://localhost:11434", "model": "gemma4:e2b", "context_messages": 5,
             "dry_run": True, "examples": ""},
     "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": []},
-    "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5,
+    "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5,
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
     "commands": {"cooldown_seconds": 10, "items": []},
-    "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "history_check": False, "templates": [], "groups": []},
+    "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False,
+             "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": []},
     "helpers": {"nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
 
 # Ayar dosyasının biçimi. Listelerdeki tek eleman, liste elemanlarının şablonudur.
 SHAPE = {
-    "dry_run": True, "nick": "", "exempt_badges": [""], "reset_seconds": 1, "cross_ban": False,
+    "dry_run": True, "nick": "", "exempt_badges": [""], "reset_seconds": 1, "cross_ban": False, "watch": False,
     "channel": "",
     "channels": [{"slug": "", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": [""],
     "blacklist": {"strikes_before_timeout": 1, "timeout_minutes": 1, "words": [{"word": "", "match": "", "targeted": False, "action": "", "minutes": 1, "notify": False}], "allowed": [""], "decay_minutes": 1},
-    "caps": {"streak": 1, "min_letters": 1, "timeout_minutes": 1, "warning": ""},
+    "caps": {"enabled": True, "streak": 1, "min_letters": 1, "timeout_minutes": 1, "warning": ""},
     "llm": {"enabled": False, "url": "", "model": "", "context_messages": 1,
             "dry_run": True, "examples": ""},
     "announcements": {"gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
-    "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "warning": ""},
+    "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "window_minutes": 1, "warning": ""},
     "commands": {"cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
-    "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
+    "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
     "helpers": {"nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde
@@ -82,7 +83,7 @@ def _check(value, ref, path, key=""):
         value = value.strip()
         if key in _CHOICES and value not in _CHOICES[key]:
             raise ValueError(f"{path}: geçersiz seçenek")
-        if len(value) > _LIMITS.get(key, 100) or (not value and key not in ("examples", "nick", "channel", "warning")):  # nick ve kanal kurulumda dolar
+        if len(value) > _LIMITS.get(key, 100) or (not value and key not in ("examples", "nick", "channel", "warning", "welcome_sender", "welcome_text")):  # nick ve kanal kurulumda dolar
             raise ValueError(f"{path}: boş ya da çok uzun")
         if key == "trigger" and " " in value:
             raise ValueError(f"{path}: komut tek kelime olmalı (ör. !abone)")
@@ -110,10 +111,14 @@ def validate(cfg):
         raise ValueError("Duyuru tekrar süresinde en az, en çoktan büyük olamaz")
     if cfg["spam"]["similarity_percent"] > 100:
         raise ValueError("Spam benzerlik yüzdesi 100'den büyük olamaz")
+    if cfg["bots"]["welcome_enabled"] and ("{kullanıcı}" not in cfg["bots"]["welcome_text"] or not cfg["bots"]["welcome_sender"]):
+        raise ValueError("Takip karşılaması: mesajı atan hesap dolu olmalı, mesajda {kullanıcı} geçmeli")
     if cfg["bots"]["similarity_percent"] > 100:
         raise ValueError("Bot kalıbı benzerlik yüzdesi 100'den büyük olamaz")
     if not 2 <= cfg["spam"]["repeat_count"] <= 50:
         raise ValueError("Spam tekrar sayısı 2 ile 50 arasında olmalı")
+    if cfg["spam"]["window_minutes"] > 60:
+        raise ValueError("Spam süresi en çok 60 dakika olabilir")
     return cfg
 
 
@@ -123,7 +128,8 @@ def migrate(cfg):
         cfg = {**cfg, "running": [cfg["channel"].lower()] if cfg.get("channel") else []}
     cfg = {**copy.deepcopy(DEFAULT), **{k: v for k, v in cfg.items() if k != "clip"}}  # v1.0.24-25'in kaldırılan clip ayarı
     cfg["caps"] = {**DEFAULT["caps"], **cfg["caps"]}  # eski dosyada "warning" yok
-    cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages", "history_check" yok
+    cfg["spam"] = {**DEFAULT["spam"], **cfg["spam"]}  # eski dosyada "window_minutes" yok
+    cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages", "history_check", "welcome_*" yok
     cfg["announcements"]["messages"] = [{"text": m, "active": True} if isinstance(m, str) else m  # eski sürümde düz metindi
                                         for m in cfg["announcements"]["messages"]]
     cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed" yok

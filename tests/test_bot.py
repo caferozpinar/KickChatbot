@@ -12,17 +12,17 @@ from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, db, kick, kick
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
 TEST_CFG = {
-    "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False,
+    "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False, "watch": False,
     "channel": "test", "channels": [{"slug": "test", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": ["test"],
     "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "decay_minutes": 30, "allowed": ["ooc"], "words": [
         {"word": "yarrak", "match": "variants", "targeted": False, "action": "standard", "minutes": 0, "notify": True},
         {"word": "amk", "match": "variants", "targeted": True, "action": "standard", "minutes": 0, "notify": False}]},
-    "caps": {"streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "bağırma"},
+    "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "bağırma"},
     "llm": {"enabled": True, "url": "http://localhost:11434", "model": "m", "context_messages": 5,
             "dry_run": True, "examples": ""},
     "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
-    "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "warning": "spam yapma"},
-    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False,
+    "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
+    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "",
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
@@ -129,6 +129,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.similarity("selamlar millet bugün yayın kaçta açılıyor acaba", "selaaamlar millet bugun yayin kacta aciliyor acaba?"), 100)
         self.assertEqual(rules.similarity("deneme bugun geldin mo", "deneme bugün geledin mu"), 100)  # sesliler fark etmez
         self.assertEqual(rules.similarity("ben geldim", "sen gittin"), 0)
+        self.assertEqual(rules.spam_similarity("makaramı olsun gerçek mi", "makara mı olsun gerçek mi tezkınla abla"), 100)  # boşluk ve ek kelime
+        self.assertLess(rules.spam_similarity("gg wp ez", "oyun bitti gg wp herkese ez geldi"), 80)
+        self.assertLess(rules.spam_similarity("çok güzel oynadın abi", "çok kötü oynadın abi"), 80)
         self.assertLess(rules.similarity("bu haritada gizli sandık nerede bulunuyor bilen var mı", "bu bölgedeki saklı kutu nerede yer alıyor fikri olan var mı"), 45)
 
     def test_room_of(self):
@@ -388,6 +391,37 @@ class Handle(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.ROUTES["/api/check"]({"dry_run": True})
 
+    def test_watch_and_network(self, llm, kick):
+        two = copy.deepcopy(TEST_CFG)
+        two["channels"].append({"slug": "w", "chatroom_id": 2, "broadcaster_user_id": 2})
+        two["running"] = ["test", "w"]
+        bot.load_flat(two)
+        CURRENT.set("w"); CFG["watch"] = True; STATE["running"] = True; db.init(":memory:")
+        CURRENT.set("test"); CFG["bots"] = {**CFG["bots"], "network": True}; STATE["running"] = True; db.init(":memory:")
+        CURRENT.set("w")
+        with mock.patch.object(moderation, "_spawn", side_effect=lambda fn, *a: fn(*a)):
+            moderation.handle(event("yarrak", uid=301))                          # izlenen kanalda kural yok
+            moderation.handle(event("deneme bonus burada", uid=300))             # reklam: ağdaki kanalda ban
+            moderation.handle(event("deneme bonus yine", uid=300))               # ikinci kez ban atılmaz
+            moderation.mod_event({"_event": "banned", "user": {"id": 301, "username": "u301"}, "banned_by": {"username": "modx"}, "permanent": True})
+        kick.delete.assert_not_called()
+        self.assertEqual([c.args[0] for c in kick.ban.call_args_list], [300])
+        self.assertEqual(db.violations(5)[0]["action"], "ban")                  # izlenen kanalda modun banı kaydedildi
+        with self.assertRaises(ValueError):
+            panel.chat_action({"ch": "w", "action": "ban", "user_id": 300})
+        CURRENT.set("test")
+        logs = {(v["user_id"], v["action"], v["status"]): v for v in db.violations(10)}
+        self.assertIn((300, "ban", "done"), logs)
+        self.assertEqual(json.loads(logs[(300, "ban", "done")]["evidence"])[0]["content"], "[w] deneme bonus burada")
+        self.assertIn("bir bak", logs[(301, "inceleme", "open")]["detail"])     # kalıba uymayan ban: incelemeye
+        self.assertEqual(panel.channels_state()[1]["watch"], True)
+
+    def test_caps_off(self, llm, kick):
+        CFG["caps"] = {**CFG["caps"], "enabled": False}
+        for _ in range(6):
+            moderation.handle(event("BAĞIRIYORUM HERKESE", uid=31))
+        kick.timeout.assert_not_called()
+
     def test_config_file(self, llm, kick):
         tmp = pathlib.Path(tempfile.mkdtemp()) / "config.json"
         old = copy.deepcopy(TEST_CFG)
@@ -451,15 +485,15 @@ class Handle(unittest.TestCase):
                  page([msg("k0", "2024-01-01T10:00:00Z")], None)]
         with mock.patch("bot.kicklog._get", side_effect=pages) as get, mock.patch("bot.kicklog.time.sleep"):
             self.assertEqual(kicklog.pull(90, "Eski"), {"fetched": 3, "added": 2})   # k2 zaten vardı; başka kullanıcı/kanal alınmadı
-        self.assertEqual(get.call_args_list[1].args[0]["cursorTs"], 1)
+        self.assertEqual(get.call_args_list[1].args[1]["cursorTs"], 1)
         self.assertEqual([m["content"] for m in db.history(90)["messages"]], ["canlı mesaj", "m k1", "m k0"])  # zamana göre
         self.assertEqual([m["content"] for m in panel.feed({"ch": ["test"]})["messages"]], ["canlı mesaj"])  # chate eskiler düşmez
         self.assertEqual(len(db.recent(10, 90)), 1)
         pages = [page([msg("k2", "2026-12-01T10:00:00Z")], {"ts": 10**13, "docId": "d"}), page([], None)]  # ilk sayfa zaten kayıtlı
         with mock.patch("bot.kicklog._get", side_effect=pages) as get, mock.patch("bot.kicklog.time.sleep"):
             kicklog.pull(90, "Eski")
-        self.assertEqual(get.call_args_list[1].args[0].get("cursorDocId"), None)            # bilinen en eski mesajın gerisine atladı
-        self.assertEqual(get.call_args_list[1].args[0]["cursorTs"], int(db.oldest(90) * 1000))
+        self.assertEqual(get.call_args_list[1].args[1].get("cursorDocId"), None)            # bilinen en eski mesajın gerisine atladı
+        self.assertEqual(get.call_args_list[1].args[1]["cursorTs"], int(db.oldest(90) * 1000))
 
     def test_history_scan(self, llm, kick):
         CFG["bots"] = {**CFG["bots"], "history_check": True}
@@ -470,7 +504,7 @@ class Handle(unittest.TestCase):
             self.assertEqual(q.put.call_count, 1)
             ctx, me = q.put.call_args.args[0]
             ctx.run(moderation.scan_history, me)
-        hist.assert_called_once_with(95, "u95")
+        hist.assert_called_once_with("u95", 95)
         kick.ban.assert_called_once()
         kick.delete.assert_called_with("f1")
         v = db.violations(1)[0]
@@ -480,6 +514,35 @@ class Handle(unittest.TestCase):
         with mock.patch.object(moderation.kicklog, "history", return_value=[{**ad, "content": "iyi yayınlar"}]):
             moderation.scan_history({**me, "user_id": 96})                  # temiz geçmiş: ceza yok
         kick.ban.assert_not_called()
+
+    def test_welcome_follower_scan(self, llm, kick):
+        CFG["bots"] = {**CFG["bots"], "welcome_enabled": True, "welcome_sender": "BotRix", "welcome_text": "@{kullanıcı} Hoş geldin!"}
+        welcome = lambda who, text: {**event(text, uid=500), "sender": {"user_id": 500, "username": who, "identity": {}}}
+        with mock.patch.object(moderation, "_scans") as q:
+            moderation.handle(welcome("u42", "@Hjpe Hoş geldin!"))        # başkası yazdı: sayılmaz
+            moderation.handle(welcome("botrix", "@Hjpe hoş  geldin! "))
+        self.assertEqual(q.put.call_count, 1)
+        ctx, me = q.put.call_args.args[0]
+        self.assertEqual((me["username"], me["user_id"], me["id"]), ("Hjpe", None, None))
+        ad = {"id": "o1", "user_id": 77, "username": "Hjpe", "content": "deneme bonus veriyoruz", "channel": "baska"}
+        with mock.patch.object(moderation.kicklog, "history", return_value=[ad]) as hist:
+            ctx.run(moderation.scan_history, me)
+        hist.assert_called_once_with("Hjpe", None)
+        kick.ban.assert_called_once_with(77, mock.ANY)                    # kimlik kicklog sonucundan
+        kick.delete.assert_not_called()
+        self.assertEqual(json.loads(db.violations(1)[0]["evidence"])[0]["content"], "[baska] deneme bonus veriyoruz")
+        with self.assertRaises(ValueError):                               # şablonda {kullanıcı} yoksa kaydedilmez
+            validate({**dict(CFG), **bot.ROOT, "bots": {**CFG["bots"], "welcome_text": "Hoş geldin!"}})
+
+    def test_kicklog_others(self, llm, kick):
+        msg = lambda ch, sid=90: {"kick_message_id": ch + str(sid), "sender": {"id": sid, "username": "Eski"}, "content": "selam " + ch,
+                                  "createdAt": "2026-12-01T10:00:00Z", "channel_slug": ch}
+        search = {"success": True, "results": [msg("a"), msg("a"), msg("test"), msg("b", 91)], "pagination": {"hasNext": False}}
+        ban = {"channel_slug": "c", "banned_by": "BotRix", "permanent": True, "duration": 0, "ban_status": "active", "createdAt": "2026-11-01T00:00:00Z"}
+        with mock.patch("bot.kicklog._get", side_effect=[search, {"success": True, "bans": [ban, {**ban, "channel_slug": "test"}]}]), mock.patch("bot.kicklog.time.sleep"):
+            out = kicklog.others(90, "Eski")
+        self.assertEqual(out["scanned"], 2)                                # bu kanal ve başka kullanıcı sayılmaz
+        self.assertEqual([(c["channel"], c["messages"], len(c["bans"])) for c in out["channels"]], [("a", 2, 0), ("c", 0, 1)])
 
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
@@ -554,8 +617,8 @@ class Handle(unittest.TestCase):
         with mock.patch("time.time", lambda: t[0]):
             for _ in range(5):                                     # 2 dk arayla caps: timeout yok
                 moderation.handle(event("BAĞIRIYORUM", uid=30)); t[0] += 120
-            for _ in range(3):                                     # 2 dk arayla aynı mesaj: spam değil
-                moderation.handle(event("tamamen farklı bir cümle", uid=31)); t[0] += 120
+            for _ in range(3):                                     # 6 dk arayla aynı mesaj: 5 dk penceresinde tek kalır, spam değil
+                moderation.handle(event("tamamen farklı bir cümle", uid=31)); t[0] += 360
             kick.timeout.assert_not_called()
             for _ in range(3):
                 moderation.handle(event("tamamen farklı bir cümle", uid=31)); t[0] += 10
@@ -570,13 +633,21 @@ class Handle(unittest.TestCase):
         moderation.handle(event("tamamen farklı bir cümle", uid=20))
         kick.timeout.assert_called_once()
         kick.send.assert_called_once_with("@u20 spam yapma")
-        for text in ("aynı cümle burada", "aynı cümle burada", "bambaşka bir şey yazdım", "aynı cümle burada", "aynı cümle burada"):
-            moderation.handle(event(text, uid=23))                    # araya farklı mesaj girince sayaç sıfırlanır
-        kick.timeout.assert_called_once()
+        for text in ("aynı cümle burada", "bambaşka bir şey yazdım", "aynı cümle burada"):
+            moderation.handle(event(text, uid=23))
+        self.assertEqual(kick.timeout.call_count, 1)
+        moderation.handle(event("aynı cümle burada", uid=23))       # araya farklı mesaj girse de seri bozulmaz
+        self.assertEqual(kick.timeout.call_count, 2)
+        moderation.handle(event("aynı cümle burada", uid=23))       # cezadan önceki mesajlar tekrar sayılmaz
+        self.assertEqual(kick.timeout.call_count, 2)
+        for text in ("makaramı olsun gerçek mi", "Makaramı olsun gerçek mi abla :D", "makaramı olsun gerçek mi abla cvp alamadım"):
+            moderation.handle(event(text, uid=24))                    # sona kelime eklemek benzerliği düşürmez
+        self.assertEqual(kick.timeout.call_count, 3)
+        kick.timeout.reset_mock()
         moderation.handle(event("selam", uid=21)); moderation.handle(event("selam", uid=21))  # kısa mesaj
         moderation.handle(event("tamamen farklı bir cümle", uid=22, badges=["moderator"]))
         moderation.handle(event("tamamen farklı bir cümle", uid=22, badges=["moderator"]))  # muaf
-        kick.timeout.assert_called_once()
+        kick.timeout.assert_not_called()
 
     def test_exempt_duplicate_mention(self, llm, kick):
         moderation.handle(event("yarrak", badges=["moderator"]))

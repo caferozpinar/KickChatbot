@@ -29,9 +29,15 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   oluşturur; bunu ChatGPT/Claude gibi bir yapay zekâya verip cevabını yapıştırınca kalıplar listeye eklenir. Her kalıp
   görünür, tek tek açılıp kapatılabilir. Kapalı gelir. "İlk mesajda geçmişi tara" açıksa kanalda ilk kez yazan kişinin
   başka kanallardaki son 100 mesajına [kicklog.com](https://kicklog.com)'dan bakılır; kalıplara uyan varsa ban atılır ve
-  bulunan mesajlar kanıt olarak kaydedilir.
-- **Spam:** art arda benzer mesaj yazana timeout atar.
-- **Caps:** art arda tamamı büyük harf yazana timeout atar.
+  bulunan mesajlar kanıt olarak kaydedilir. "Takip karşılaması" açıksa BotRix gibi bir botun yeni takipçiye yazdığı
+  karşılama mesajından (`@{kullanıcı} hoş geldin!` gibi) takipçinin adı alınır ve geçmişi aynı şekilde taranır.
+  "Reklam botu ağına katıl" açıksa izlenen kanallarda kalıplara uyan ya da o kanalın moderatörünce banlanan reklam
+  botları burada önceden banlanır; banlanıp kalıba uymayanlar "bir bak" notuyla İnceleme'ye düşer.
+- **İzleme modu:** moderatör olmadığın kanallar için. Chat ve o kanalın moderatörlerinin işlemleri kaydedilir; bot
+  silme, timeout, ban ya da duyuru yapmaz.
+- **Spam:** son birkaç dakikada (ayarlanır, 5 dk) benzer mesajı tekrar tekrar yazana timeout atar. Arada farklı bir şey
+  yazmak, sona kelime eklemek ya da boşluk oynatmak seriyi bozmaz. Açılıp kapatılabilir.
+- **Caps:** art arda tamamı büyük harf yazana timeout atar. Açılıp kapatılabilir.
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.
 - **Komutlar:** biri `!abone` gibi bir komut yazınca bot onu etiketleyerek ayarladığın cevabı yazar.
 - **Duyurular:** yalnızca yayın açıkken, rastgele sırayla, ayarladığın aralıklarla chate yazılır; istediğin duyuruyu kutusunu kaldırıp kapatabilirsin.
@@ -42,9 +48,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
 - **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı; Detay'a
-  basınca olayları ve bütün mesajları altında açılır. "Kicklog'dan çek" butonu kişinin bu kanaldaki eski mesajlarını
-  [kicklog.com](https://kicklog.com)'dan çekip kayda ekler (tıklama başına en çok 1000 mesaj; tekrar basınca daha
-  eskilere devam eder, aynı mesaj iki kez yazılmaz). Kicklog'un resmi bir API'si yok, site değişirse bu buton çalışmayabilir. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
+  basınca olayları ve bu kanaldaki mesajları altında açılır; eski mesajlar [kicklog.com](https://kicklog.com)'dan
+  kendiliğinden çekilip kayda eklenir ("Daha eskileri çek" ile tıklama başına en çok 1000 mesaj daha; aynı mesaj iki kez
+  yazılmaz). Altında kişinin mesaj yazdığı diğer kanallar ve oralarda yediği ban/timeout'lar görünür. Kicklog'un resmi bir API'si yok, site değişirse bu buton çalışmayabilir. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.

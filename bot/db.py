@@ -142,9 +142,24 @@ def log(user_id, username, rule, count, action, detail, evidence, status="done")
        status)
 
 
+def since(user_id, after):
+    """Kullanıcının after zamanından sonraki mesajları, eskiden yeniye."""
+    return _q("SELECT * FROM messages WHERE imported=0 AND user_id=? AND at>? ORDER BY at", user_id, after)
+
+
+def last_log(user_id, rule):
+    """Kullanıcının bu kuraldan son kaydının zamanı; yoksa 0."""
+    return _q("SELECT MAX(at) a FROM violations WHERE user_id=? AND rule=?", user_id, rule)[0]["a"] or 0
+
+
 def set_status(user_id, state, until=None):
     """Kullanıcının son bilinen durumu: 'ban', 'timeout' (until'e kadar) ya da 'open'."""
     _q("INSERT OR REPLACE INTO status VALUES(?,?,?)", user_id, state, until)
+
+
+def status(user_id):
+    rows = _q("SELECT state FROM status WHERE user_id=?", user_id)
+    return rows[0]["state"] if rows else None
 
 
 def clear_status(user_id):

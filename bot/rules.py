@@ -94,6 +94,16 @@ def similarity(a, b):
     return round(200 * matched / (len(x) + len(y)))
 
 
+def spam_similarity(a, b):
+    """Spam için benzerlik: kelime benzerliği ya da kısa mesajın harflerinin uzun mesajda sırayla geçme oranı, hangisi büyükse.
+    Boşluk sayılmaz ('makaramı' ~ 'makara mı'), sona eklenen kelimeler oranı düşürmez; 3 harften kısa ortak parçalar sayılmaz."""
+    x, y = ("".join(_words(t)) for t in (a, b))
+    if not x or not y:
+        return 0
+    blocks = difflib.SequenceMatcher(None, x, y, autojunk=False).get_matching_blocks()
+    return max(similarity(a, b), round(100 * sum(t.size for t in blocks if t.size >= 3) / min(len(x), len(y))))
+
+
 def bot_patterns(bots):
     """Açık kalıplar: (örnek cümleler, kelime grupları)."""
     return [t["text"] for t in bots["templates"] if t["active"]], [g["text"] for g in bots["groups"] if g["active"]]
@@ -108,6 +118,15 @@ def bot_hit(text, templates, groups, percent):
         if parts and all(p in plain for p in parts):
             return g
     return next((t for t in templates if similarity(t, text) >= percent), None)
+
+
+def welcome_name(text, template):
+    """Takip karşılama mesajı şablona uyuyorsa {kullanıcı} yerindeki adı, yoksa None. Ör. şablon '@{kullanıcı} Hoş geldin!'."""
+    if "{kullanıcı}" not in template:
+        return None
+    before, after = (re.escape(" ".join(p.split())).replace(r"\ ", r"\s+") for p in template.split("{kullanıcı}", 1))  # boşluk sayısı önemsiz
+    m = re.fullmatch(rf"\s*{before}\s*(\w+)\s*{after}\s*", text, re.I)
+    return m.group(1) if m else None
 
 
 def is_caps(text, min_letters):

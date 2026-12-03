@@ -335,9 +335,9 @@ function wordDialog(w) {
 const XFER = [
   ["Genel", [["dry_run", "Yazdırma modu"], ["exempt_badges", "Muaf rozetler"], ["reset_seconds", "Sayaç sıfırlama süresi"], ["cross_ban", "Cross ban'e katılma"], ["nick", "İzlenen nick", true]]],
   ["Yasaklı kelimeler", [["blacklist.words", "Kelime listesi"], ["blacklist.allowed", "Serbest kelimeler"], ["blacklist.strikes_before_timeout", "Kaçıncı ihlalde timeout"], ["blacklist.timeout_minutes", "Timeout süresi"], ["blacklist.decay_minutes", "Sayaç azalma süresi"]]],
-  ["Büyük harf", [["caps.streak", "Art arda kaç mesaj"], ["caps.min_letters", "En az harf"], ["caps.timeout_minutes", "Timeout süresi"], ["caps.warning", "Uyarı mesajı"]]],
-  ["Spam koruması", [["spam.enabled", "Açık/kapalı"], ["spam.similarity_percent", "Benzerlik yüzdesi"], ["spam.repeat_count", "Kaç tekrarda timeout"], ["spam.min_words", "En az kelime"], ["spam.timeout_minutes", "Timeout süresi"], ["spam.warning", "Uyarı mesajı"]]],
-  ["Reklam botları", [["bots.enabled", "Açık/kapalı"], ["bots.templates", "Örnek cümleler"], ["bots.groups", "Kelime grupları"], ["bots.similarity_percent", "Benzerlik yüzdesi"], ["bots.max_messages", "İlk kaç mesajda ban"], ["bots.history_check", "Geçmiş tarama"]]],
+  ["Büyük harf", [["caps.enabled", "Açık/kapalı"], ["caps.streak", "Art arda kaç mesaj"], ["caps.min_letters", "En az harf"], ["caps.timeout_minutes", "Timeout süresi"], ["caps.warning", "Uyarı mesajı"]]],
+  ["Spam koruması", [["spam.enabled", "Açık/kapalı"], ["spam.similarity_percent", "Benzerlik yüzdesi"], ["spam.repeat_count", "Kaç tekrarda timeout"], ["spam.min_words", "En az kelime"], ["spam.timeout_minutes", "Timeout süresi"], ["spam.window_minutes", "Kaç dakikaya bakılır"], ["spam.warning", "Uyarı mesajı"]]],
+  ["Reklam botları", [["bots.enabled", "Açık/kapalı"], ["bots.templates", "Örnek cümleler"], ["bots.groups", "Kelime grupları"], ["bots.similarity_percent", "Benzerlik yüzdesi"], ["bots.max_messages", "İlk kaç mesajda ban"], ["bots.history_check", "Geçmiş tarama"], ["bots.network", "Reklam botu ağı"], ["bots.welcome_enabled", "Takip karşılaması açık/kapalı"], ["bots.welcome_sender", "Karşılama mesajını atan hesap"], ["bots.welcome_text", "Karşılama mesajı"]]],
   ["Duyurular", [["announcements.messages", "Duyuru metinleri"], ["announcements.gap_minutes", "Duyurular arası süre"], ["announcements.repeat_min_minutes", "Tekrar en az"], ["announcements.repeat_max_minutes", "Tekrar en çok"]]],
   ["Komutlar", [["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"]]],
   ["Geçici moderatörler", [["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
@@ -486,6 +486,7 @@ const VIEWS = {
       ...head("Genel", "Botun durumu, çalıştığı kanal ve kimlerin kurallardan muaf olduğu."),
       card("Çalışma modu",
         toggle("dry_run", "Yazdırma modu", "Açıkken bot hiçbir mesajı silmez, kimseyi susturmaz; yalnızca ne yapacağını kaydeder. Kayıtlar ayrı bir deneme defterine gider."),
+        h("div", { style: "margin-top:14px" }, toggle("watch", "İzleme modu", "Bu kanalda moderatör değilsen aç. Bot burada hiçbir işlem yapmaz (kural, komut, duyuru yok); chat'i, moderatörlerin ban, timeout ve silmelerini kaydeder. Burada görülen reklam botları, Reklam botları sayfasında \"ağa katıl\" açık olan kanallarında banlanır.")),
         h("div", { style: "margin-top:14px" }, toggle("cross_ban", "Cross ban'e katıl", "Açıksa bu kanalda \"Cross ban\" düğmesi çıkar ve başka bir kanaldan atılan cross ban bu kanalda da uygulanır. Yalnızca cross ban'e katılan kanallar arasında geçerlidir; normal ban, timeout ve silme kanalda kalır."))),
       card("Kanallar",
         h("p", { class: "hint", style: "margin-top:-6px" }, "Bot bütün kanallarda aynı anda çalışır. Her kanalın ayarları, kayıtları ve Başlat/Durdur düğmesi ayrıdır; panel seçili kanalı gösterir. Başka bir kanalda kullanmak için o kanalda moderatör olmalısın. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar."),
@@ -571,9 +572,10 @@ const VIEWS = {
   },
   caps() {
     return [...head("Büyük harf (caps)", "Tamamı büyük harf olan mesajlar art arda gelirse timeout atılır. Araya normal bir mesaj girince sayaç sıfırlanır."),
+      card(null, toggle("caps.enabled", "Büyük harf korumasını aç", "Muaf rozetliler (yayıncı, moderatör, VIP) kontrol edilmez.")),
       card(null, h("div", { class: "grid" },
         num("caps.streak", "Art arda kaç caps mesajda", "Bu sayıya ulaşınca timeout atılır."),
-        num("reset_seconds", "Sıfırlama süresi (sn)", "Kullanıcı bu kadar süre yazmazsa caps ve spam sayaçları birlikte sıfırlanır. Spam sayfasındakiyle aynı ayardır."),
+        num("reset_seconds", "Sıfırlama süresi (sn)", "Kullanıcı bu kadar süre yazmazsa caps sayacı sıfırlanır."),
         num("caps.min_letters", "En az harf sayısı", "Bundan kısa mesajlar caps sayılmaz (GG, XD gibi)."),
         num("caps.timeout_minutes", "Timeout süresi (dk)"))),
       card("Uyarı mesajı", h("div", { class: "field" }, h("span", null, "Chate yazılacak uyarı"),
@@ -584,9 +586,9 @@ const VIEWS = {
     return [...head("Spam koruması", "Bir kullanıcı art arda yeterince benzer mesajı belirlenen sayıda tekrar ederse susturulur ve chate uyarı yazılır. Kelime sırası, noktalama, büyük/küçük harf ve Türkçe harf farkı (ö/o, ş/s…) önemsenmez. Hızlı yazmak sorun değil. Emote'lar hesaba katılmaz: yalnızca emote içeren mesajlar sayılmaz ve sayacı bozmaz."),
       card(null, toggle("spam.enabled", "Spam korumasını aç", "Muaf rozetliler (yayıncı, moderatör, VIP) kontrol edilmez.")),
       card("Ayarlar", h("div", { class: "grid" },
-        num("spam.similarity_percent", "Benzerlik yüzdesi (1-100)", "Ardışık iki mesaj kelime kelime kıyaslanır; bu yüzde ve üstü benzerlik \"aynı mesaj\" sayılır. Örnek: \"selam nasılsınız\" ile \"selam nasılsınız herkes\" %80 benzer."),
-        num("spam.repeat_count", "Kaç tekrarda timeout", "Art arda bu kadar benzer mesaj atılınca (sonuncusu dahil) timeout atılır; yani benzer çift sayısı bunun 1 eksiği olunca. Genelde 3; 2 ile 50 arası."),
-        num("reset_seconds", "Sıfırlama süresi (sn)", "Kullanıcı bu kadar süre yazmazsa spam ve caps sayaçları birlikte sıfırlanır. Caps sayfasındakiyle aynı ayardır."),
+        num("spam.similarity_percent", "Benzerlik yüzdesi (1-100)", "Yeni mesaj, kullanıcının son mesajlarıyla kıyaslanır; bu yüzde ve üstü \"aynı mesaj\" sayılır. Sona kelime eklemek ve boşluk oynatmak benzerliği düşürmez: \"makaramı olsun gerçek mi\" ile \"makara mı olsun gerçek mi abla\" %100."),
+        num("spam.repeat_count", "Kaç tekrarda timeout", "Pencere içinde bu kadar benzer mesaj atılınca (sonuncusu dahil) timeout atılır. Arada farklı mesaj yazmak seriyi bozmaz. Genelde 3; 2 ile 50 arası."),
+        num("spam.window_minutes", "Kaç dakikaya bakılır", "Kullanıcının son bu kadar dakikadaki mesajları sayılır (en çok 60). Spam cezasından önceki mesajlar bir daha sayılmaz."),
         num("spam.min_words", "En az kelime sayısı", "Bundan kısa mesajlar kontrol edilmez (\"selam\", \"gg\" tekrarı spam sayılmasın)."),
         num("spam.timeout_minutes", "Timeout süresi (dk)"))),
       card("Dene", (() => {
@@ -596,7 +598,7 @@ const VIEWS = {
             if (isDirty()) return toast("Önce değişiklikleri kaydet; deneme kayıtlı ayarlarla yapılır", true);
             try {
               const r = await api("/api/spamtest", { a: a.value, b: b.value });
-              out.replaceChildren(h("div", { class: r.similar ? "hit" : "clean" }, `Benzerlik: %${r.percent} → ` + (r.similar ? "spam sayacı 1 artar" : "spam sayacı sıfırlanır")));
+              out.replaceChildren(h("div", { class: r.similar ? "hit" : "clean" }, `Benzerlik: %${r.percent} → ` + (r.similar ? "benzer, tekrar sayılır" : "benzer değil")));
             } catch (e) { toast(e.message, true); }
           } }, "Karşılaştır")), out,
           h("p", { class: "hint" }, "Bot her yeni mesajı kullanıcının bir önceki mesajıyla böyle karşılaştırır. Eşik ve üstüyse sayaç artar, altındaysa sıfırlanır. Sayaç \"kaç tekrarda timeout\" − 1 değerine gelince timeout atılır."));
@@ -644,6 +646,11 @@ ${msgs.map(m => "- " + m).join("\n")}`;
     const probe = h("textarea", { placeholder: "Denenecek mesaj" }), out = h("div", { class: "result" });
     return [...head("Reklam botları", "Bet reklamı ve \"izleyici artışı\" gibi bot mesajları yakalanınca mesaj silinir ve kullanıcı uyarısız, doğrudan kalıcı ban yer. Muaf rozetliler (yayıncı, moderatör, VIP) kontrol edilmez."),
       card(null, toggle("bots.enabled", "Reklam botu korumasını aç", "Yanlış yakalama kalıcı bana yol açar; kalıpları eklemeden önce aşağıda dene."),
+        toggle("bots.welcome_enabled", "Yeni takipçinin geçmişini tara", "Kick takipleri bota göndermiyor; BotRix gibi bir botun yeni takipçiye attığı karşılama mesajı yakalanır. O kişinin başka kanallardaki son 100 mesajı kicklog.com'dan taranır, kalıplara uyan varsa ban atılır."),
+        h("div", { class: "grid" },
+          text("bots.welcome_sender", "Karşılama mesajını atan hesap", "Ör. BotRix. Başkası aynı mesajı yazarsa dikkate alınmaz."),
+          text("bots.welcome_text", "Karşılama mesajı", "Takipçinin adının geçtiği yere {kullanıcı} yaz. Ör. @{kullanıcı} Hoş geldin!")),
+        toggle("bots.network", "Reklam botu ağına katıl", "İzleme modundaki kanallarda (Genel sayfası) bu kanalın kalıplarına uyan bir mesaj görülürse ya da oranın moderatörü birinin uyan mesajını silip banlarsa, o kişi bu kanalda önceden banlanır. İzlenen kanalda banlanıp kalıba uymayanlar İnceleme'ye \"bir bak\" diye düşer."),
         toggle("bots.history_check", "İlk mesajda geçmişi tara", "Kanalda ilk kez yazan kişinin başka kanallardaki son 100 mesajına kicklog.com'dan bakılır; aşağıdaki kalıplardan birine uyan varsa ban atılır ve bulunan mesajlar kanıt olarak kaydedilir. Kicklog resmi değildir, ulaşılamazsa tarama atlanır.")),
       card("Bot mesajı ekle", paste, h("div", { class: "row", style: "margin-top:10px" },
         h("button", { class: "btn primary", onclick: () => { add("templates", paste.value); paste.value = ""; markDirty(); render(); } }, "Örnek cümle olarak ekle")),
@@ -756,11 +763,13 @@ ${msgs.map(m => "- " + m).join("\n")}`;
             h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
           text && h("div", { class: "text" }, text));
       }) : h("div", { class: "empty" }, "Olay yok.")),
-      h("h4", null, `Mesaj geçmişi (${hist.messages.length}) `,
-        h("button", { class: "btn small", title: "kicklog.com'daki eski mesajlarını çekip buraya ekler", onclick: e => kicklog(e.target) }, "Kicklog'dan çek")),
+      h("h4", null, `Bu kanaldaki mesajları (${hist.messages.length}) `,
+        h("button", { class: "btn small", disabled: hist.kl?.busy, title: "kicklog.com'dan bu kanaldaki daha eski mesajlarını çekip buraya ekler (en çok 1000)", onclick: () => kicklog(true) }, "Daha eskileri çek")),
       h("div", { class: "card log scroll" }, hist.messages.length ? hist.messages.map(m => h("div", { class: "log-row" },
         h("div", { class: "when" }, when(m.at) + (m.imported ? " · kicklog" : "")), h("div", { class: "head" }, h("span", null, m.content))))
-        : h("div", { class: "empty" }, "Kayıtlı mesaj yok."))));
+        : h("div", { class: "empty" }, "Kayıtlı mesaj yok.")),
+      h("h4", null, "Diğer kanallar"),
+      h("div", { class: "card log scroll" }, ...othersView(hist.kl, when))));
     return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca olayları ve bütün mesajları altında açılır. Veriler seçili kanala aittir."),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; hist = null; render(); } }, "Ara"),
@@ -998,15 +1007,36 @@ function showNotes(notes) {
 }
 async function openUser(id, name) {
   if (page !== "kullanici") go("kullanici", name);  // listede olmayabilir: isimle aranır
-  try { hist = { id, name, ...await api("/api/user?id=" + id) }; render(); } catch (e) { toast(e.message, true); }
+  try { hist = { id, name, ...await api("/api/user?id=" + id) }; render(); kicklog(false); } catch (e) { toast(e.message, true); }
 }
-async function kicklog(btn) {
-  btn.disabled = true; btn.textContent = "Çekiliyor…";
+// Detay açılınca kicklog'dan bu kanaldaki son mesajlar eklenir ve diğer kanallardaki durum gelir; all: daha eskileri çek.
+async function kicklog(all) {
+  const id = hist.id;
+  hist.kl = { ...hist.kl, busy: true }; render();
+  let kl;
   try {
-    const r = await api("/api/kicklog", { user_id: hist.id, username: hist.name });
-    toast(`Kicklog: ${r.fetched} mesaj bulundu, ${r.added} yeni mesaj eklendi`);
-    hist = { ...hist, ...await api("/api/user?id=" + hist.id) }; render();
-  } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Kicklog'dan çek"; }
+    const r = await api("/api/kicklog", { user_id: id, username: hist.name, all, others: !all });
+    if (all) toast(`Kicklog: ${r.fetched} mesaj bulundu, ${r.added} yeni mesaj eklendi`);
+    const fresh = await api("/api/user?id=" + id);
+    if (hist?.id === id) Object.assign(hist, fresh);
+    kl = { others: r.others || hist?.kl?.others };
+  } catch (e) { kl = { others: hist?.kl?.others, error: e.message }; }
+  if (hist?.id === id) { hist.kl = kl; render(); }
+}
+const BAN_STATE = { active: "sürüyor", removed: "kaldırıldı", expired: "süresi doldu" };
+const span = d => d >= 1440 ? Math.round(d / 1440) + " gün" : d >= 60 ? Math.round(d / 60) + " saat" : d + " dk";
+function othersView(kl, when) {
+  if (!kl || kl.busy && !kl.others) return [h("div", { class: "empty" }, "kicklog.com'dan bakılıyor…")];
+  if (!kl.others) return [h("div", { class: "empty" }, kl.error || "Bilgi yok.")];
+  if (!kl.others.channels.length) return [h("div", { class: "empty" }, `Başka kanalda mesajı ya da cezası görünmüyor (son ${kl.others.scanned} mesajına bakıldı).`)];
+  return [h("div", { class: "hint", style: "padding:6px 10px" }, `kicklog.com · mesaj sayıları son ${kl.others.scanned} mesajından`, kl.error && ` · ${kl.error}`),
+    ...kl.others.channels.map(c => h("div", { class: "log-row" },
+      h("div", { class: "when" }, c.last ? when(Date.parse(c.last) / 1000) : ""),
+      h("div", { class: "head" }, h("a", { href: "https://kick.com/" + c.channel, target: "_blank", rel: "noopener" }, h("b", null, c.channel)),
+        h("span", { class: "meta" }, c.messages ? `${c.messages} mesaj` : "mesajı görünmüyor"),
+        ...c.bans.map(b => h("span", { class: "act " + (b.permanent ? "ban" : "timeout"), title: [b.reason, b.unbanned_by && "kaldıran: " + b.unbanned_by].filter(Boolean).join(" · ") },
+          `${b.permanent ? "Ban" : "Timeout " + span(b.duration)} · ${b.banned_by || "?"} · ${when(Date.parse(b.createdAt) / 1000)} · ${BAN_STATE[b.ban_status] || b.ban_status || ""}`))),
+      c.sample.length > 0 && h("details", null, h("summary", { class: "meta" }, "Son mesajları"), ...c.sample.map(t => h("div", { class: "text" }, t)))))];
 }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });
