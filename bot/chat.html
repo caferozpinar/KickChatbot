@@ -391,10 +391,10 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") document.que
 
 async function refreshChannels() {
   try {
-    const next = await api("/api/channels");
+    const next = sorted(await api("/api/channels"));  // senin sıranla kıyaslanır; yoksa her seferinde değişti sanılıp sütunlar en alta kayardı
     misses = 0;
     const changed = JSON.stringify(next.map(c => c.slug)) !== JSON.stringify(channels.map(c => c.slug));
-    channels = sorted(next);
+    channels = next;
     if (changed) layout(); else { drawTop(); channels.filter(c => isShown(c.slug.toLowerCase()) && cols[c.slug.toLowerCase()]).forEach(drawHead); }
   } catch (e) { if (e instanceof TypeError) gone(); }
 }
