@@ -91,6 +91,9 @@ Sonra uygulama menüsünden **kick-bot**'u aç.
 
 Ayarların, kayıtların ve kicklog arşivinin (`kicklog.db`) durduğu yer: Windows'ta `%APPDATA%\kick-bot`, Linux'ta `~/.local/share/kick-bot`.
 
+Chat penceresinde bir kanal açılınca, bot o sırada çalışmıyorduysa kaçırdığı son mesajlar (en çok 200)
+[kicklog.com](https://kicklog.com)'dan çekilip kanalın kaydına eklenir; chat boş başlamaz.
+
 ### Chat penceresini her zaman üstte tutmak
 
 - **Windows (Chrome, Edge, Brave):** Chat sekmesindeki **📌 Üstte aç** chati tarayıcının her zaman üstte duran

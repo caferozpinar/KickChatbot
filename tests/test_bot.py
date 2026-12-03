@@ -541,6 +541,22 @@ class Handle(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.profile({"name": "a b"})
 
+    def test_chat_backfill(self, llm, kick):
+        db.add_message("live", 5, "canli", "şimdi yazdım", False)
+        msg = lambda mid, ts: {"kick_message_id": mid, "sender": {"id": 7, "username": "Eski", "color": "#fff", "badges": [{"type": "vip"}]},
+                               "content": mid, "createdAt": ts, "channel_slug": "test"}
+        page1 = {"success": True, "results": [msg("k2", "2026-12-01T10:00:02Z"), msg("k1", "2026-12-01T10:00:01Z")],
+                 "pagination": {"hasNext": True, "nextCursor": {"ts": 1, "docId": "d"}}}
+        page2 = {"success": True, "results": [msg("k1", "2026-12-01T10:00:01Z")], "pagination": {"hasNext": True, "nextCursor": {"ts": 0, "docId": "e"}}}
+        with mock.patch("bot.kicklog._get", side_effect=[page1, page2]) as get, mock.patch("bot.panel.time.sleep"):
+            self.assertEqual(panel.backfill({"ch": "test"}), {"added": 2})
+        self.assertEqual(get.call_count, 2)                                # kayıtlı mesaja ulaşınca durdu
+        first = db.feed(0)
+        self.assertEqual([m["id"] for m in first["messages"]], ["k1", "k2", "live"])  # zamana göre
+        self.assertEqual(json.loads(first["messages"][0]["identity"])["badges"], [{"type": "vip", "count": None}])
+        db.add_message("live2", 5, "canli", "yeni", False)
+        self.assertEqual([m["id"] for m in db.feed(first["max"])["messages"]], ["live2"])  # eklenen eskiler yeni sayılmaz
+
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
         old["clip"] = {"enabled": True, "default_seconds": 30}          # v1.0.24-25'te kaydedilmiş

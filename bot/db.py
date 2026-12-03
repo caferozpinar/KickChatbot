@@ -71,13 +71,14 @@ def add_message(mid, user_id, username, content, exempt, identity=None):
                             (mid, time.time(), user_id, username, content, int(exempt), identity)).rowcount == 1
 
 
-def import_messages(user_id, rows):
-    """Dışarıdan çekilen eski mesajlar: [(id, username, content, deleted, at)]. Zaten kayıtlı olanlar atlanır; eklenen sayısı döner."""
+def import_messages(rows):
+    """Dışarıdan (kicklog) çekilen mesajlar: [(id, user_id, username, content, deleted, at, identity)]. Zaten kayıtlı olanlar
+    atlanır; eklenen sayısı döner. Chat penceresinin ilk yüklemesinde görünür, model bağlamına ve kural kontrollerine girmez."""
     with _lock:
         con = _con()
         before = con.total_changes
-        con.executemany("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, deleted, imported) VALUES(?,?,?,?,?,0,?,1)",
-                        [(mid, at, user_id, name, text, int(deleted)) for mid, name, text, deleted, at in rows])
+        con.executemany("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, deleted, imported, identity) VALUES(?,?,?,?,?,0,?,1,?)",
+                        [(mid, at, uid, name, text, int(deleted), idt) for mid, uid, name, text, deleted, at, idt in rows])
         return con.total_changes - before
 
 
@@ -92,7 +93,11 @@ def mark_deleted(mid):
 def feed(after=0, n=150):
     """Chat penceresi: 'after' sırasından sonraki mesajlar, eskiden yeniye; after 0 ise son n mesaj.
     deleted: silinme bilgisi sonradan gelebilir, son 300 mesajdan silinenlerin id'leri de döner."""
-    rows = _q("SELECT rowid seq, id, at, user_id, username, content, exempt, deleted, identity FROM messages WHERE rowid > ? AND imported=0 ORDER BY rowid DESC LIMIT ?", after, n)
+    cols = "rowid seq, id, at, user_id, username, content, exempt, deleted, identity"
+    if after:  # yeni gelenler: kicklog'dan sonradan eklenen eski mesajlar yeni gibi görünmesin
+        rows = _q(f"SELECT {cols} FROM messages WHERE rowid > ? AND imported=0 ORDER BY rowid DESC LIMIT ?", after, n)
+    else:  # ilk yükleme: kicklog'dan eklenenlerle birlikte zamana göre son n mesaj
+        rows = _q(f"SELECT {cols} FROM messages ORDER BY at DESC LIMIT ?", n)
     gone = _q("SELECT id FROM (SELECT id, deleted FROM messages ORDER BY rowid DESC LIMIT 300) WHERE deleted=1")
     top = _q("SELECT COALESCE(MAX(rowid), 0) m FROM messages")[0]["m"]  # yazdırma modu değişince dosya değişir, sıra geri gidebilir
     return {"messages": [dict(r) for r in rows[::-1]], "deleted": [r["id"] for r in gone], "max": top}
