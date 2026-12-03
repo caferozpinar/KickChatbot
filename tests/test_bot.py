@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import bot
-from bot import CFG, CURRENT, DEFAULT, STATE, migrate, announcer, archive, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
+from bot import crossban, CFG, CURRENT, DEFAULT, STATE, migrate, announcer, archive, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
 
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
@@ -415,8 +415,38 @@ class Handle(unittest.TestCase):
         logs = {(v["user_id"], v["action"], v["status"]): v for v in db.violations(10)}
         self.assertIn((300, "ban", "done"), logs)
         self.assertEqual(json.loads(logs[(300, "ban", "done")]["evidence"])[0]["content"], "[w] deneme bonus burada")
-        self.assertIn("bir bak", logs[(301, "inceleme", "open")]["detail"])     # kalıba uymayan ban: incelemeye
+        self.assertNotIn((301, "inceleme", "open"), logs)                     # kanalın inceleme sırasına değil Cross ban sayfasına
+        self.assertEqual([(i["username"], i["channel"], i["kind"], i["status"], i["banned_by"]) for i in crossban.items()],
+                         [("u301", "w", "review", "open", "modx")])
         self.assertEqual(panel.channels_state()[1]["watch"], True)
+
+    def test_crossban_page(self, llm, kick):
+        two = copy.deepcopy(TEST_CFG)
+        two["channels"].append({"slug": "w", "chatroom_id": 2, "broadcaster_user_id": 2})
+        bot.load_flat(two)
+        CURRENT.set("w"); CFG["watch"] = True; db.init(":memory:")
+        CURRENT.set("test"); CFG["cross_ban"] = True
+        bans = {"success": True, "totalPages": 1, "bans": [
+            {"_id": "1", "username": "Botcuk", "action": "ban", "is_permanent": True, "moderator_username": "m", "createdAt": "2026-12-01T10:00:00Z"},
+            {"_id": "2", "username": "Kufurcu", "action": "ban", "is_permanent": True, "moderator_username": "m", "createdAt": "2026-12-01T09:00:00Z"},
+            {"_id": "3", "username": "Tocu", "action": "ban", "is_permanent": False, "duration": 10, "createdAt": "2026-12-01T09:00:00Z"}]}
+        msg = lambda uid, name, text: {"success": True, "pagination": {"hasNext": False}, "results": [{"kick_message_id": f"k{uid}", "content": text,
+               "sender": {"id": uid, "username": name}, "createdAt": "2026-12-01T08:59:00Z", "channel_slug": "w"}]}
+        with mock.patch("bot.kicklog._get", side_effect=[bans, msg(401, "Botcuk", "deneme bonus burada"), msg(402, "Kufurcu", "yayıncıya küfür")]), \
+                mock.patch("bot.kicklog.time.sleep"), mock.patch("bot.crossban.time.sleep"):
+            crossban.act({"action": "pull"})
+            for _ in range(100):
+                if not crossban.JOB["busy"]: break
+                threading.Event().wait(0.02)
+        self.assertIsNone(crossban.JOB["error"])
+        items = {i["username"]: i for i in crossban.items()}
+        self.assertEqual({n: (i["kind"], i["user_id"]) for n, i in items.items()}, {"Botcuk": ("bot", 401), "Kufurcu": ("review", 402)})  # timeout alınmaz
+        self.assertEqual(items["Kufurcu"]["messages"][0]["content"], "yayıncıya küfür")
+        with mock.patch.object(crossban, "kick") as k:
+            r = crossban.act({"action": "ban", "id": items["Kufurcu"]["id"]})
+        self.assertEqual((r["dry"], [c.args[0] for c in k.ban.call_args_list]), (["test"], [402]))  # yalnızca moderasyon kanalında
+        crossban.act({"action": "dismiss", "id": items["Botcuk"]["id"]})
+        self.assertEqual({i["username"]: i["status"] for i in crossban.items()}, {"Botcuk": "dismissed", "Kufurcu": "banned"})
 
     def test_caps_off(self, llm, kick):
         CFG["caps"] = {**CFG["caps"], "enabled": False}

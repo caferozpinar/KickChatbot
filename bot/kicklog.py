@@ -98,3 +98,16 @@ def bans(username, pages=5):
 
 def stats(username):
     return _get(f"/user/{urllib.parse.quote(username.lower())}/stats/api")["stats"]
+
+
+def channel_bans(chatroom_id, pages=50):
+    """Kanalda atılan kalıcı banlar (timeout'lar hariç), en yeni başta: [{id, username, at, by}]."""
+    out = []
+    for page in range(1, pages + 1):
+        data = _get(f"/api/bans/channel/{int(chatroom_id)}", {"page": page, "limit": 100})
+        out += [{"id": b["_id"], "username": b["username"], "at": epoch(b["createdAt"]), "by": b.get("moderator_username") or ""}
+                for b in data.get("bans") or [] if b.get("action") == "ban" and b.get("is_permanent")]
+        if page >= (data.get("totalPages") or 1):
+            break
+        time.sleep(1)
+    return out

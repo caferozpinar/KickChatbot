@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross ban</title>
+<style>
+:root {
+  --bg: #0b0e0f; --panel: #14181a; --raised: #1b2023; --line: #262d31; --text: #e8ecee; --muted: #8b979d;
+  --accent: #53fc18; --accent-ink: #062100; --danger: #ff5f5f; --warn: #ffb84d; --radius: 10px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+button { font: inherit; color: inherit; }
+a { color: var(--muted); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 18px 20px 60px; }
+h1 { margin: 0 0 4px; font-size: 22px; }
+.hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; max-width: 80ch; }
+.btn { border: 1px solid var(--line); background: var(--raised); padding: 6px 13px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.btn.ban { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+.btn.ban.sure { background: var(--danger); color: #fff; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 18px; }
+.job { color: var(--muted); font-size: 13px; } .job.err { color: var(--warn); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs button { border: 0; background: none; padding: 8px 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.tabs b { font-variant-numeric: tabular-nums; margin-left: 6px; }
+.tools { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.list { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.item { border-top: 1px solid var(--line); padding: 10px 14px; }
+.item:first-child { border-top: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.name { font-weight: 700; font-size: 15px; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; }
+.name:hover { text-decoration: underline; }
+.meta { color: var(--muted); font-size: 13px; }
+.hit { font-size: 12px; color: var(--warn); border: 1px solid; border-radius: 99px; padding: 0 8px; }
+.note { font-size: 12px; color: var(--muted); }
+.note.err { color: var(--warn); }
+.btns { display: flex; gap: 6px; margin-left: auto; }
+.msgs { margin: 6px 0 0; }
+.msg { display: flex; gap: 12px; padding: 2px 0; }
+.msg .t { flex: none; width: 92px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.msg .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.msg img { height: 20px; vertical-align: middle; }
+.msg.gone .m { color: var(--muted); text-decoration: line-through; }
+.none { color: var(--muted); font-size: 13px; font-style: italic; }
+.empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 7px 14px; border-radius: 8px; }
+.toast.err { border-left-color: var(--danger); }
+@media (max-width: 640px) { .btns { margin-left: 0; width: 100%; } .btns .btn { flex: 1; } }
+</style>
+</head>
+<body>
+<div class="wrap" id="root"></div>
+<script>
+// Cross ban: izlenen kanallarda kalıcı ban yiyenler. Reklam botları ayrı; diğerlerine mesajlarına bakıp sen karar verirsin.
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+  return j;
+}
+function toast(text, err) {
+  const t = h("div", { class: "toast" + (err ? " err" : "") }, text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3000);
+}
+const full = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+  const e = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
+  return e ? h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" }) : t;
+});
+// İkinci tıkta çalışır: yanlışlıkla cross ban atılmasın.
+function sure(btn, fn) {
+  if (btn.classList.contains("sure")) return fn();
+  const label = btn.textContent;
+  btn.classList.add("sure"); btn.textContent = "Emin misin?";
+  setTimeout(() => { btn.classList.remove("sure"); btn.textContent = label; }, 3000);
+}
+
+let D = null, seen = "", tab = "bot";
+try { tab = localStorage.getItem("cross.tab") || "bot"; } catch (e) {}
+const TABS = [["bot", "Reklam botları"], ["review", "İncelenecek"], ["closed", "Kapananlar"]];
+const inTab = (i, t) => t === "closed" ? i.status !== "open" : i.status === "open" && i.kind === t;
+
+async function refresh() {
+  try {
+    const d = await api("/api/cross");
+    const key = JSON.stringify(d);
+    if (key !== seen) { seen = key; D = d; draw(); }
+  } catch (e) {}
+  setTimeout(refresh, D?.job.busy ? 2000 : 10000);
+}
+
+async function act(body, done) {
+  try { const r = await api("/api/cross", body); if (done) done(r); }
+  catch (e) { toast(e.message, true); }
+  await refresh.once();
+}
+refresh.once = async () => { try { D = await api("/api/cross"); seen = JSON.stringify(D); draw(); } catch (e) {} };
+
+const result = (name, r) => r.done.length ? `${name}: ${r.done.join(", ")} kanalında banlandı`
+  : r.dry.length ? `${name}: yazdırma modunda, yalnızca kaydedildi (${r.dry.join(", ")})`
+  : r.already.length ? `${name}: zaten banlı` : `${name}: hiçbir kanalda banlanamadı`;
+
+function jobText(j) {
+  if (j.busy) return j.what === "pull" ? (j.total ? `Kicklog'dan çekiliyor: ${j.done}/${j.total} kişi` : "Kicklog'dan ban listeleri alınıyor…")
+    : `Cross ban atılıyor: ${j.done}/${j.total}`;
+  if (j.error) return "Durdu: " + j.error;
+  if (j.what === "pull") return `Son çekim bitti: ${j.added} yeni kayıt`;
+  if (j.what === "banbots") return `Toplu cross ban bitti: ${j.done} kişi`;
+  return "";
+}
+
+function itemEl(i) {
+  const banBtn = h("button", { class: "btn ban", onclick: () => sure(banBtn, () => act({ action: "ban", id: i.id }, r => toast(result(i.username, r)))) }, "Cross ban");
+  return h("div", { class: "item" },
+    h("div", { class: "head" },
+      h("button", { class: "name", title: "Kullanıcı geçmişini aç", onclick: () => parent.openUser ? parent.openUser(i.user_id, i.username) : open("/profile?name=" + encodeURIComponent(i.username)) }, i.username),
+      h("span", { class: "meta" }, `${i.channel} · ${full(i.at)}${i.banned_by ? " · banlayan: " + i.banned_by : ""}`),
+      i.hit && h("span", { class: "hit", title: "Uyan reklam botu kalıbı" }, i.hit),
+      i.status === "banned" && h("span", { class: "note" }, "cross banlandı" + (i.note ? ": " + i.note : "")),
+      i.status === "dismissed" && h("span", { class: "note" }, "geçildi"),
+      i.status === "open" && i.note && h("span", { class: "note err" }, i.note),
+      h("div", { class: "btns" }, i.status === "open"
+        ? [banBtn, h("button", { class: "btn", onclick: () => act({ action: "dismiss", id: i.id }) }, "Geç")]
+        : h("button", { class: "btn", onclick: () => act({ action: "reopen", id: i.id }) }, "Geri al"))),
+    h("div", { class: "msgs" }, i.messages.length
+      ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, content(m.content))))
+      : h("div", { class: "none" }, "Bu kanalda kayıtlı mesajı bulunamadı")));
+}
+
+function draw() {
+  const items = D.items, j = D.job, list = items.filter(i => inTab(i, tab));
+  const bots = items.filter(i => inTab(i, "bot"));
+  const bulk = h("button", { class: "btn ban", disabled: j.busy || !bots.length, onclick: () => sure(bulk, () => act({ action: "banbots" })) }, `Hepsini cross banla (${bots.length})`);
+  $("root").replaceChildren(h("div", null,
+    h("h1", null, "Cross ban"),
+    h("p", { class: "hint" }, D.watched.length
+      ? `İzlediğin kanallarda (${D.watched.join(", ")}) kalıcı ban yiyenler. Mesajı reklam botu kalıplarına uyanlar ayrı listelenir. Cross ban, Genel sayfasında cross ban'e katılan kanallarında banlar.`
+      : "İzleme modunda kanal yok. Kurulum'da moderatör olmadığın bir kanalı izleme moduyla ekleyince oradaki banlar buraya düşer."),
+    h("div", { class: "bar" },
+      h("button", { class: "btn primary", disabled: j.busy || !D.watched.length, onclick: () => act({ action: "pull" }) }, "Kicklog'dan geçmiş banları çek"),
+      h("span", { class: "job" + (j.error ? " err" : "") }, jobText(j))),
+    h("div", { class: "tabs" }, TABS.map(([k, l]) => h("button", { class: tab === k ? "on" : "", onclick: () => {
+      tab = k; try { localStorage.setItem("cross.tab", k); } catch (e) {} draw(); } }, l, h("b", null, items.filter(i => inTab(i, k)).length)))),
+    tab === "bot" && bots.length ? h("div", { class: "tools" }, bulk) : null,
+    list.length ? h("div", { class: "list" }, list.map(itemEl))
+      : h("div", { class: "empty" }, tab === "closed" ? "Kapanan kayıt yok." : "Bekleyen kayıt yok.")));
+}
+refresh();
+</script>
+</body>
+</html>
