@@ -8,6 +8,12 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Birden çok kanal aynı anda:** kendi kanalların ve moderatör olduğun kanallar birlikte çalışır. Her kanalın kendi
   ayarları (yasaklı kelimeler, duyurular, komutlar, reklam botları…), kayıtları ve Başlat/Durdur düğmesi vardır; panel
   üstteki listeden seçilen kanalı gösterir. Yeni eklenen kanal yazdırma modunda ve boş listelerle başlar.
+- **Modüller:** Genel sayfasındaki **Modüller** kartından her kanal için yasaklı kelime, büyük harf, spam, reklam
+  botları, yapay zekâ, duyurular, komutlar ve geçici moderatörler ayrı ayrı açılıp kapatılır; her birinin yanında
+  ayar sayfasına giden düğme var. **Yalnızca takip** hepsini kapatır, chat, kullanıcı geçmişi ve cross ban açık kalır.
+  Aynı chatte botu birden çok moderatör çalıştırıyorsa kural ve duyuruları yalnızca birinde açık bırak; yoksa duyurular
+  iki kez gider, cezalar iki kez sayılır. Sol menü gruplu (Ana, Kurallar, Kanal botu, Takip, Kayıt, Diğer); kapalı
+  modülün sekmesi soluk görünür.
 - **Chat:** panelin **Chat** sekmesi bütün kanalların chatini yan yana gösterir, her sütunun tepesinde kanal adı;
   **📌 Üstte aç** ile chat, başka uygulamaya geçsen de en üstte kalan bir pencerede açılır. Kick'teki gibi her mesajın solunda sil, timeout ve ban; rozetler ve kullanıcı renkleri; her sütunun altında
   emote seçicili mesaj yazma alanı. Kullanıcı adına tıklayınca o kanaldaki olayları ve mesajları açılır. Üstteki kanal listesinde
@@ -23,7 +29,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Sayaç azalması:** ihlal sayacı her kullanıcıda 30 dakikada (ayarlanır) 1 azalır.
 - **Geçici moderatörler:** yazdığın kişiler bir mesajı `!sil`, `!to` gibi komutla cevaplayınca bot o işlemi yapar ve
   "kim istedi" diye kaydeder.
-- **Başka moderatörler:** onların sildiği mesajlar ihlal sayacına eklenir, timeout ve ban'leri kayda geçer.
+- **Başka moderatörler:** onların sildiği mesajlar ihlal sayacına eklenir, timeout ve ban'leri kayda geçer. Aynı chatte
+  başka bir bot da çalışıyorsa **Başka moderatörlerin silmelerini ihlal sayacına ekle** ayarını kapat; yoksa aynı ihlal
+  iki kez sayılır.
 - **Hedefliyse yasak kelime:** kelime tek başına serbesttir, birine yöneltilmişse inceleme listesine düşer.
 - **Reklam botları:** bet reklamı, "izleyici artışı" gibi bot mesajları yakalanınca mesaj silinir ve kullanıcı
   doğrudan kalıcı ban yer. Chatte gördüğün bot mesajını yapıştırman yeterli: ona benzeyen mesajlar yakalanır.
@@ -53,7 +61,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Cross ban:** reklam botu gibi her yerden atılması gerekenler için. "Cross ban'e katıl" açık olan kanallarda chat
   penceresindeki ban menüsünden ya da İnceleme'den **Cross ban** seçilince kullanıcı katılan bütün kanallarda kalıcı
   banlanır. Normal ban, timeout ve silme yalnızca o kanalda kalır.
-- **Ayar aktarma:** ayarları başlık başlık seçip metin olarak kopyala, başkasıyla paylaş. Gelen metinden hangi
+- **Ayar aktarma:** ayarları başlık başlık seçip tek satırlık bir kod (`KB1-…`) olarak kopyala, başkasıyla paylaş.
+  Modüllerin açık/kapalı durumu da paylaşılır. Eski sürümlerin JSON metni de okunur. Gelen koddan hangi
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
 - **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı.

@@ -38,7 +38,7 @@ def run():
     while True:
         for slug in slugs():
             CURRENT.set(slug)
-            key = (STATE["running"] and channel() is not None and not CFG["watch"], STATE["announce"])  # izlenen kanala duyuru atılmaz
+            key = (STATE["running"] and channel() is not None and not CFG["watch"] and CFG["announcements"]["enabled"], STATE["announce"])  # izlenen kanala ve kapalı modülde duyuru atılmaz
             at, was = wake.get(slug, (0, None))
             # Başlat'a basılınca ya da duyuru modu değişince turun bitmesi beklenmez
             if time.time() >= at or was != key:
