@@ -14,19 +14,19 @@ llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 TEST_CFG = {
     "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False, "watch": False,
     "channel": "test", "channels": [{"slug": "test", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": ["test"],
-    "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "decay_minutes": 30, "allowed": ["ooc"], "words": [
+    "blacklist": {"enabled": True, "mod_strikes": True, "strikes_before_timeout": 3, "timeout_minutes": 10, "decay_minutes": 30, "allowed": ["ooc"], "words": [
         {"word": "yarrak", "match": "variants", "targeted": False, "action": "standard", "minutes": 0, "notify": True},
         {"word": "amk", "match": "variants", "targeted": True, "action": "standard", "minutes": 0, "notify": False}]},
     "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "bağırma"},
     "llm": {"enabled": True, "url": "http://localhost:11434", "model": "m", "context_messages": 5,
             "dry_run": True, "examples": ""},
-    "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
+    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
     "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "",
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
-    "commands": {"cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
-    "helpers": {"nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
+    "commands": {"enabled": True, "cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
+    "helpers": {"enabled": True, "nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
 }
 
 
@@ -801,6 +801,22 @@ class Handle(unittest.TestCase):
         self.assertEqual(kick.send.call_count, 1)
         moderation.handle(event("!abone", uid=1, badges=["broadcaster"]))  # muaf kullanıcılar da kullanabilir
         self.assertEqual(kick.send.call_count, 2)
+
+    def test_modules_off(self, llm, kick):
+        kick.MINE = set()
+        moderation._last.clear()
+        for k in ("blacklist", "commands", "helpers"):
+            CFG[k]["enabled"] = False
+        moderation.handle(event("!abone", uid=8))
+        moderation.handle(event("yarrak", uid=8, mid="k1"))
+        moderation.handle({**event("!to", uid=3), "sender": {"user_id": 3, "username": "ali"}, "reply_to": {"id": "k1", "user_id": 8, "username": "u8"}})
+        self.assertEqual((kick.send.call_count, kick.delete.call_count, kick.timeout.call_count), (0, 0, 0))
+        CFG["blacklist"]["enabled"] = True
+        CFG["blacklist"]["mod_strikes"] = False  # aynı kanalda başka bot: silmeleri sayılmaz
+        for i in range(4):
+            moderation.handle(event("selam", uid=9, mid=f"y{i}"))
+            moderation.mod_event({"_event": "deleted", "message": {"id": f"y{i}"}})
+        self.assertEqual((kick.timeout.call_count, kick.ban.call_count), (0, 0))
 
     def test_start_needs_chatroom(self, llm, kick):
         self.addCleanup(STATE.update, running=False)

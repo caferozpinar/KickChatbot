@@ -23,6 +23,8 @@ _last = {}  # (kanal, komut) -> son cevaplanma zamanı
 def command(text, name):
     """Mesaj bir komutla başlıyorsa (ör. !abone nasıl olunur) yazanı etiketleyerek cevabını chate yazar."""
     c, words = CFG["commands"], text.lower().split()
+    if not c["enabled"]:
+        return False
     for item in c["items"]:
         trigger = item["trigger"].lower()
         if words[:1] == [trigger]:
@@ -70,7 +72,7 @@ def helper(ev):
     reply, name = ev.get("reply_to"), ev["sender"]["username"]
     h = CFG["helpers"]
     words = ev["content"].lower().split()
-    if not reply or name.lower() not in [n.lower() for n in h["nicks"]] or not words:
+    if not h["enabled"] or not reply or name.lower() not in [n.lower() for n in h["nicks"]] or not words:
         return False
     cmd = next((c for c in h["commands"] if c["trigger"].lower() == words[0]), None)
     if not cmd:
@@ -191,6 +193,10 @@ def mod_event(ev):
             db.log(uid, name, "mod", 0, "delete", "mesajı kanalın moderatörü sildi", [row])
             network([dict(row)], "mesajı silindi")
             return
+        bl = CFG["blacklist"]
+        if not (bl["enabled"] and bl["mod_strikes"]):  # aynı kanalda başka bot da çalışıyorsa onun silmesi iki kez sayılmasın
+            db.log(uid, name, "mod", 0, "delete", "mesajı başka bir moderatör sildi (sayaca eklenmedi)", [row])
+            return
         count = db.bump(uid, "blacklist")
         action = rules.blacklist_action(count, CFG["blacklist"]["strikes_before_timeout"])
         db.log(uid, name, "mod", count, action, "mesajı başka bir moderatör sildi", [row])
@@ -266,7 +272,8 @@ def handle(ev, stored=False):
             return
         if b["enabled"] and b["history_check"] and db.message_count(uid) == 1:  # kanaldaki ilk mesajı
             _scans.put((contextvars.copy_context(), me))
-        hit = rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
+        bl_on = CFG["blacklist"]["enabled"]
+        hit = bl_on and rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
         if hit:
             entry, word = hit
             if entry.get("notify"):
@@ -284,7 +291,7 @@ def handle(ev, stored=False):
             elif action == "ban":
                 kick.ban(uid, "Yasaklı kelime")
             return
-        hit = rules.blacklist_hit(text, blacklist(targeted=True), CFG["blacklist"]["allowed"])
+        hit = bl_on and rules.blacklist_hit(text, blacklist(targeted=True), CFG["blacklist"]["allowed"])
         if hit:  # kelime tek başına serbest; birine yöneltilmiş mi, model ya da sen karar verirsin
             word = hit[1]
             if hit[0].get("notify"):

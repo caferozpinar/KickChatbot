@@ -34,17 +34,17 @@ VERSION = _V.read_text().strip() if _V.exists() else "geliştirme"  # derlemede 
 DEFAULT = {
     "dry_run": True, "nick": "", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False, "watch": False,  # watch: moderatör olmadığın kanal, yalnızca izlenir ve kaydedilir
     "channel": "", "channels": [], "running": [],
-    "blacklist": {"strikes_before_timeout": 3, "timeout_minutes": 10, "words": [], "allowed": [], "decay_minutes": 30},
+    "blacklist": {"enabled": True, "mod_strikes": True, "strikes_before_timeout": 3, "timeout_minutes": 10, "words": [], "allowed": [], "decay_minutes": 30},
     "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "lütfen büyük harfle yazma."},
     "llm": {"enabled": False, "url": "http://localhost:11434", "model": "gemma4:e2b", "context_messages": 5,
             "dry_run": True, "examples": ""},
-    "announcements": {"gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": []},
+    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": []},
     "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5,
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
-    "commands": {"cooldown_seconds": 10, "items": []},
+    "commands": {"enabled": True, "cooldown_seconds": 10, "items": []},
     "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False,
              "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": []},
-    "helpers": {"nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
+    "helpers": {"enabled": True, "nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
 
 # Ayar dosyasının biçimi. Listelerdeki tek eleman, liste elemanlarının şablonudur.
@@ -52,15 +52,15 @@ SHAPE = {
     "dry_run": True, "nick": "", "exempt_badges": [""], "reset_seconds": 1, "cross_ban": False, "watch": False,
     "channel": "",
     "channels": [{"slug": "", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": [""],
-    "blacklist": {"strikes_before_timeout": 1, "timeout_minutes": 1, "words": [{"word": "", "match": "", "targeted": False, "action": "", "minutes": 1, "notify": False}], "allowed": [""], "decay_minutes": 1},
+    "blacklist": {"enabled": True, "mod_strikes": True, "strikes_before_timeout": 1, "timeout_minutes": 1, "words": [{"word": "", "match": "", "targeted": False, "action": "", "minutes": 1, "notify": False}], "allowed": [""], "decay_minutes": 1},
     "caps": {"enabled": True, "streak": 1, "min_letters": 1, "timeout_minutes": 1, "warning": ""},
     "llm": {"enabled": False, "url": "", "model": "", "context_messages": 1,
             "dry_run": True, "examples": ""},
-    "announcements": {"gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
+    "announcements": {"enabled": True, "gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "window_minutes": 1, "warning": ""},
-    "commands": {"cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
+    "commands": {"enabled": True, "cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
     "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
-    "helpers": {"nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
+    "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde
             "action": ("standard", "delete", "timeout", "ban"),
@@ -132,7 +132,9 @@ def migrate(cfg):
     cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages", "history_check", "welcome_*" yok
     cfg["announcements"]["messages"] = [{"text": m, "active": True} if isinstance(m, str) else m  # eski sürümde düz metindi
                                         for m in cfg["announcements"]["messages"]]
-    cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed" yok
+    cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed", "enabled", "mod_strikes" yok
+    for k in ("announcements", "commands", "helpers"):  # eski dosyada "enabled" yok
+        cfg[k] = {**DEFAULT[k], **cfg[k]}
     cfg["blacklist"]["words"] = [
         {"word": w["word"], "match": w.get("match") or ("anywhere" if w.get("anywhere") else "variants"),
          "targeted": w.get("targeted", False), "action": w.get("action", "standard"), "minutes": w.get("minutes", 0), "notify": w.get("notify", False)}
