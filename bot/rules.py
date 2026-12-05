@@ -1,5 +1,5 @@
 """Saf kural fonksiyonları: ağ ve veritabanı yok, hepsi test edilebilir."""
-import difflib, functools, re
+import difflib, functools, re, unicodedata
 
 _EMOTE = re.compile(r"\[emote:\d+:[^\]]*\]")
 _MENTION = re.compile(r"@\w+")
@@ -8,6 +8,17 @@ _REPEAT = re.compile(r"(.)\1+")
 
 
 _LEET = str.maketrans("013457$", "oieasts")  # rakamla yazım: 'seftal1' -> 'seftali'
+# Benzer harfle yazım: 'øc', 'óç', 'оç' (Kiril о), 'ｏç' (geniş), '𝐨ç' (kalın) -> 'oç'. Türkçe harfler olduğu gibi kalır.
+_LOOK = {"ø": "o", "ð": "d", "đ": "d", "ł": "l", "ß": "s", "æ": "a", "œ": "o", "ħ": "h", "ŧ": "t",
+         "а": "a", "в": "b", "е": "e", "ё": "e", "з": "3", "и": "u", "к": "k", "м": "m", "н": "h", "о": "o", "п": "n", "р": "p",
+         "с": "c", "т": "t", "у": "y", "х": "x", "ш": "w", "ь": "b", "і": "i", "ј": "j", "ѕ": "s",
+         "α": "a", "β": "b", "γ": "y", "δ": "d", "ε": "e", "η": "n", "ι": "i", "κ": "k", "μ": "u", "ν": "v", "ο": "o", "π": "n",
+         "ρ": "p", "σ": "o", "ς": "c", "τ": "t", "υ": "u", "χ": "x", "ω": "w"}
+for _c in map(chr, [*range(0xC0, 0x250), *range(0x370, 0x500), *range(0xFF01, 0xFF5F), *range(0x1D400, 0x1D800)]):
+    _d = "".join(x for x in unicodedata.normalize("NFKD", _c) if not unicodedata.combining(x)).lower()
+    if _c.lower() not in "çşğöüıi̇" and _d.isascii() and _d.isalnum() and _d != _c:
+        _LOOK.setdefault(_c.lower(), _d)
+_LEET.update(str.maketrans({k: _LEET.get(ord(v), v) if len(v) == 1 else v for k, v in _LOOK.items()}))
 _SPACED = re.compile(r"(?<=\b\w)[\W_]+(?=\w\b)")  # tek harflerin arasındaki ayraç: 'ş e f', 's.e.f'
 _PLAIN = {"ş": "s", "ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ü": "u"}
 

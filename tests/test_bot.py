@@ -49,6 +49,10 @@ class Rules(unittest.TestCase):
     def test_blacklist(self):
         for hit in ("yarrak", "YARRRRRRAK", "sen yaaarrraaak"):
             self.assertTrue(self.hit(hit, "yarrak"), hit)
+        for hit in ("øc", "ØÇ", "sen øc", "óç", "оç", "ｏç", "𝐨𝐜", "0ç"):  # benzer harf: ø, ó, Kiril о, geniş ve kalın o, 0
+            self.assertTrue(self.hit(hit, "oç", "standard"), hit)
+        self.assertIsNone(self.hit("bøcek", "oç", "standard"))
+        self.assertEqual(rules.normalize("Şeftali ĞÜÖ İı"), "şeftali ğüö iı")  # Türkçe harfler sadeleşmez
         for clean in ("yarın", "yarraklar", "selam [emote:1:yarrak]"):  # ekli hal yalnızca "her yerde" ile yakalanır
             self.assertIsNone(self.hit(clean, "yarrak"), clean)
         for hit in ("salaksın", "SALAAAK"):
