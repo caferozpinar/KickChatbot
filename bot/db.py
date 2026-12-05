@@ -161,6 +161,11 @@ def last_log(user_id, rule):
     return _q("SELECT MAX(at) a FROM violations WHERE user_id=? AND rule=?", user_id, rule)[0]["a"] or 0
 
 
+def last_action(user_id, action):
+    """Kullanıcının bu kanaldaki son 'ban' ya da 'unban' kaydının zamanı; yoksa 0."""
+    return _q("SELECT MAX(at) a FROM violations WHERE user_id=? AND action=?", user_id, action)[0]["a"] or 0
+
+
 def set_status(user_id, state, until=None):
     """Kullanıcının son bilinen durumu: 'ban', 'timeout' (until'e kadar) ya da 'open'."""
     _q("INSERT OR REPLACE INTO status VALUES(?,?,?)", user_id, state, until)

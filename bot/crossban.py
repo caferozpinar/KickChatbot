@@ -3,7 +3,7 @@ listelenir; diğerlerine (ör. yayıncıya hakaret) mesajlarına bakıp sen kara
 moderasyon kanallarında banlar. Liste kicklog arşivinde (kicklog.db) durur: bütün kanallar için tek liste."""
 import json, threading, time
 
-from . import CFG, CURRENT, ROOT, archive, db, kick, kicklog, rules, slugs
+from . import CFG, CURRENT, ROOT, archive, current, db, kick, kicklog, rules, slugs
 
 MANUAL = "elle işaretlendi"  # panelden reklam botu sayılan kayıt: yeniden değerlendirme geri almaz
 JOB = {"busy": False, "what": "", "done": 0, "total": 0, "added": 0, "error": None}  # geçmiş çekme ya da toplu ban
@@ -47,6 +47,28 @@ def items():
     return [{**dict(r), "messages": json.loads(r["messages"])} for r in archive._q("SELECT * FROM cross ORDER BY at DESC")]
 
 
+def _uids(rows):
+    """Kullanıcı adı (küçük harf) -> Kick numarası; aynı kişinin bir kaydında varsa yeter."""
+    return {r["username"].lower(): r["user_id"] for r in rows if r["user_id"]}
+
+
+def banned_here(rows):
+    """Seçili kanalda banlı olanların adları (küçük harf); seçili kanal izleme modundaysa None (sayfa her şeyi gösterir).
+    Kaynak kanalın kendi kaydı: botun/panelin attığı, canlıyken görülen ve kicklog'dan eşitlenen banlar."""
+    if CFG["watch"]:
+        return None
+    return {name for name, uid in _uids(rows).items() if db.status(uid) == "ban"}
+
+
+def view():
+    """Cross ban sayfası seçili kanala göre: o kanalda banlı olmayan kapanmış (banlandı) kayıtlar yeniden açık görünür,
+    o kanalda banlı olan açık kayıtlar kapanmış görünür. Yalnızca gösterim; kayıtların kendisi değişmez."""
+    rows = items()
+    here = banned_here(rows)
+    return {"items": [{**r, "here": None if here is None else r["username"].lower() in here} for r in rows],
+            "channel": None if here is None else current()}
+
+
 def _item(item_id):
     rows = archive._q("SELECT * FROM cross WHERE id=?", str(item_id))
     if not rows:
@@ -63,6 +85,27 @@ def _person(item_id):
     it = _item(item_id)
     rows = [dict(r) for r in archive._q("SELECT * FROM cross WHERE lower(username)=? ORDER BY at DESC", it["username"].lower())]
     return [r for r in rows if (r["status"] == "open") == (it["status"] == "open")]
+
+
+def _group(body):
+    """Sayfadaki satırın kayıtları: ids verilirse hepsi (kanala göre görünümde açık ve kapalı kayıt aynı satırda olabilir)."""
+    out = {}
+    for i in body.get("ids") or [body["id"]]:
+        out.update({r["id"]: r for r in _person(i)})
+    return sorted(out.values(), key=lambda r: r["at"], reverse=True)
+
+
+def _uid(group):
+    """Kişinin Kick numarası; geçmişten gelen banda kicklog'da o kanalda mesajı yoksa başka kanaldaki mesajından bulunur."""
+    it = group[0]
+    uid = next((r["user_id"] for r in group if r["user_id"]), None)
+    if not uid:
+        rows, _ = kicklog.search(it["username"], pages=1)
+        if not rows:
+            raise ValueError(f"{it['username']}: Kick numarası bulunamadı (kicklog'da hiç mesajı yok)")
+        uid = rows[0]["user_id"]
+        archive._q("UPDATE cross SET user_id=? WHERE lower(username)=?", uid, it["username"].lower())
+    return uid
 
 
 def everywhere(uid, name, why, bot=False, skip=None):
@@ -87,32 +130,41 @@ def everywhere(uid, name, why, bot=False, skip=None):
     return out
 
 
-def ban(item_id):
-    group = _person(item_id)
+def ban(body):
+    group = _group(body)
     it = group[0]
-    uid = next((r["user_id"] for r in group if r["user_id"]), None)
-    if not uid:  # geçmişten gelen banda kicklog'da o kanalda mesajı yoksa: başka kanaldaki mesajından bulunur
-        rows, _ = kicklog.search(it["username"], pages=1)
-        if not rows:
-            raise ValueError(f"{it['username']}: Kick numarası bulunamadı (kicklog'da hiç mesajı yok)")
-        uid = rows[0]["user_id"]
-        archive._q("UPDATE cross SET user_id=? WHERE lower(username)=?", uid, it["username"].lower())
-    r = everywhere(uid, it["username"], f"{', '.join(sorted({g['channel'] for g in group}))} kanalında banlandı", any(g["kind"] == "bot" for g in group))
+    r = everywhere(_uid(group), it["username"], f"{', '.join(sorted({g['channel'] for g in group}))} kanalında banlandı", any(g["kind"] == "bot" for g in group))
     for g in group:
         _set(g["id"], "banned", ", ".join(r["done"] + [s + " (yazdırma)" for s in r["dry"]]))
     return r
 
 
+def ban_here(body):
+    """Yalnızca seçili kanalda ban (cross ban'e katılmasa da). Diğer kanalların görünümünde kişi açık kalır."""
+    if CFG["watch"]:
+        raise ValueError("Seçili kanal izleme modunda: orada ban yetkin yok")
+    group = _group(body)
+    it, uid = group[0], _uid(group)
+    why = f"{', '.join(sorted({g['channel'] for g in group}))} kanalında banlandı"
+    kick.ban(uid, f"Cross ban sayfası ({why})"[:100])
+    db.log(uid, it["username"], "panel", 0, "ban", f"cross ban sayfasından, kaynak: {why}", [])
+    for g in group:
+        _set(g["id"], "banned", current() + (" (yazdırma)" if CFG["dry_run"] else ""))
+    return {"dry": CFG["dry_run"]}
+
+
 def act(body):
     action = body.get("action")
     if action == "ban":
-        return ban(body["id"])
+        return ban(body)
+    if action == "banhere":
+        return ban_here(body)
     if action in ("dismiss", "reopen"):
-        for g in _person(body["id"]):
+        for g in _group(body):
             _set(g["id"], "dismissed" if action == "dismiss" else "open")
         return {}
     if action == "markbot":  # kalıba uymasa da reklam botu: Reklam botları sekmesine geçer, banı "(reklam botu)" diye kaydedilir
-        for g in _person(body["id"]):
+        for g in _group(body):
             archive._q("UPDATE cross SET kind='bot', hit=? WHERE id=?", g["hit"] or MANUAL, g["id"])
         return {}
     if action == "reclassify":
@@ -123,7 +175,14 @@ def act(body):
         if action == "pull" and not watched():
             raise ValueError("İzleme modunda kanal yok")
         JOB.update(busy=True, what=action, done=0, total=0, added=0, error=None)
-        threading.Thread(target=_pull if action == "pull" else _ban_bots, daemon=True).start()
+        if action == "pull":
+            threading.Thread(target=_pull, daemon=True).start()
+        else:  # seçili kanalın Reklam botları sekmesindekiler: açık olanlar ve o kanalda banlı olmayan banlanmışlar
+            rows = items()
+            here = banned_here(rows)
+            todo = {i["username"].lower(): i for i in rows if i["kind"] == "bot" and (i["status"] == "open" if here is None
+                    else i["status"] in ("open", "banned") and i["username"].lower() not in here)}
+            threading.Thread(target=_ban_bots, args=(list(todo.values()),), daemon=True).start()
         return {}
     raise ValueError("Bilinmeyen işlem")
 
@@ -157,21 +216,42 @@ def _pull():
             JOB["added"] += add(slug, b["username"], rows[0]["user_id"] if rows else None, b["at"], b["by"], rows)
             JOB["done"] += 1
             time.sleep(1)
+        _sync_ours()
     except (RuntimeError, OSError, ValueError, KeyError) as e:
         JOB["error"] = str(e)
     finally:
         JOB["busy"] = False
 
 
-def _ban_bots():
+def _sync_ours():
+    """Moderasyon kanallarının kicklog'daki kalıcı banları, listedeki kişiler için o kanalın kaydına yazılır: başka
+    moderatörün elle attığı ya da bot kapalıyken atılan banlar da bilinsin, açılanlar açılmış sayılsın."""
+    uids = _uids(items())
+    ours = [(c["slug"].lower(), c["chatroom_id"]) for c in ROOT["channels"] if c["chatroom_id"] and not _in(c["slug"].lower(), lambda: CFG["watch"])]
+    JOB.update(what="sync", done=0, total=len(ours))
+    for slug, room in ours:
+        bans = [b for b in kicklog.channel_bans(room) if b["username"].lower() in uids]
+        def apply():
+            for b in sorted(bans, key=lambda b: b["at"]):  # eskiden yeniye: son durum en yeni bandan
+                uid = uids[b["username"].lower()]
+                if not b["removed"]:
+                    if b["at"] > db.last_action(uid, "unban"):  # panelden sonradan açılmadıysa
+                        db.set_status(uid, "ban")
+                elif db.status(uid) == "ban" and (b["ended"] or b["at"]) > db.last_action(uid, "ban"):
+                    db.clear_status(uid)  # kicklog'a göre ban açılmış, bizim kaydımızda ondan sonra ban yok
+        _in(slug, apply)
+        JOB["done"] += 1
+        time.sleep(1)
+
+
+def _ban_bots(bots):
     try:
-        bots = {i["username"].lower(): i for i in items() if i["kind"] == "bot" and i["status"] == "open"}.values()  # kişi başına bir
         JOB["total"] = len(bots)
         for i in bots:
             try:
-                ban(i["id"])
+                ban({"id": i["id"]})
             except ValueError as e:  # numarası bulunamayan bot diğerlerini durdurmasın
-                _set(i["id"], "open", str(e))
+                _set(i["id"], i["status"], str(e))
             JOB["done"] += 1
     except Exception as e:
         JOB["error"] = str(e)

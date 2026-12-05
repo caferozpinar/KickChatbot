@@ -101,13 +101,19 @@ let D = null, seen = "", tab = "bot", sub = "banned", judging = false;  // judgi
 try { tab = localStorage.getItem("cross.tab") || "bot"; sub = localStorage.getItem("cross.sub") || "banned"; } catch (e) {}
 const TABS = [["bot", "Reklam botları"], ["review", "İncelenecek"], ["closed", "Kapananlar"]];
 const SUBS = [["banned", "Banlandı"], ["dismissed", "Geçildi"], ["bot", "Reklam botu"]];  // reklam botu: banlanan botlar
+// Seçili kanala göre görünüm (i.here: kişi o kanalda banlı mı; izleme kanalı seçiliyse null): o kanalda banlı olmayan
+// banlanmış kayıt yeniden açık, o kanalda banlı olan açık kayıt banlanmış görünür. Kayıtların kendisi değişmez.
+const shown = i => i.here == null ? i.status : i.status === "banned" && !i.here ? "open" : i.status === "open" && i.here ? "banned" : i.status;
 // Aynı kişinin aynı durumdaki kanal kayıtları tek satır: kanallar ve bütün mesajlar birlikte (en yeni kayıt başta gelir).
 function people(items) {
   const g = new Map();
-  for (const i of items) {
+  for (const raw of items) {
+    const i = { ...raw, status: shown(raw), real: raw.status };
     const k = i.username.toLowerCase() + (i.status === "open" ? "" : ":closed"), msgs = i.messages.map(m => ({ ...m, channel: i.channel }));
     const p = g.get(k);
-    if (!p) { g.set(k, { ...i, channels: [i.channel], by: i.banned_by ? [i.banned_by] : [], messages: msgs }); continue; }
+    if (!p) { g.set(k, { ...i, ids: [i.id], channels: [i.channel], by: i.banned_by ? [i.banned_by] : [], messages: msgs }); continue; }
+    p.ids.push(i.id);
+    if (i.real !== i.status) p.real = i.real;  // satırda görünümden dolayı yer değiştiren kayıt var
     if (!p.channels.includes(i.channel)) p.channels.push(i.channel);
     if (i.banned_by && !p.by.includes(i.banned_by)) p.by.push(i.banned_by);
     p.messages.push(...msgs);
@@ -141,6 +147,7 @@ const result = (name, r) => r.done.length ? `${name}: ${r.done.join(", ")} kanal
   : r.already.length ? `${name}: zaten banlı` : `${name}: hiçbir kanalda banlanamadı`;
 
 function jobText(j) {
+  if (j.busy && j.what === "sync") return `Kanallarındaki banlar eşitleniyor: ${j.done}/${j.total} kanal`;
   if (j.busy) return j.what === "pull" ? (j.total ? `Kicklog'dan çekiliyor: ${j.done}/${j.total} kişi` : "Kicklog'dan ban listeleri alınıyor…")
     : `Cross ban atılıyor: ${j.done}/${j.total}`;
   if (j.error) return "Durdu: " + j.error;
@@ -150,19 +157,23 @@ function jobText(j) {
 }
 
 function itemEl(i) {
-  const banBtn = h("button", { class: "btn ban", onclick: () => sure(banBtn, () => act({ action: "ban", id: i.id }, r => toast(result(i.username, r)))) }, "Cross ban");
+  const banBtn = h("button", { class: "btn ban", title: "Cross ban'e katılan bütün kanallarda ban", onclick: () => sure(banBtn, () => act({ action: "ban", ids: i.ids }, r => toast(result(i.username, r)))) }, "Cross ban");
+  const hereBtn = h("button", { class: "btn ban", title: `Yalnızca ${D.channel} kanalında ban`, onclick: () => sure(hereBtn, () => act({ action: "banhere", ids: i.ids },
+    r => toast(r.dry ? `${i.username}: yazdırma modunda, yalnızca kaydedildi` : `${i.username}: ${D.channel} kanalında banlandı`))) }, "Banla");
   return h("div", { class: "item" },
     h("div", { class: "head" },
       h("button", { class: "name", title: "Kullanıcı geçmişini aç", onclick: () => parent.openUser ? parent.openUser(i.user_id, i.username) : open("/profile?name=" + encodeURIComponent(i.username)) }, i.username),
       h("span", { class: "meta" }, `${i.channels.length > 1 ? i.channels.length + " kanalda banlı: " : ""}${i.channels.join(", ")} · ${full(i.at)}${i.by.length ? " · banlayan: " + i.by.join(", ") : ""}`),
       i.hit && h("span", { class: "hit", title: "Uyan reklam botu kalıbı" }, i.hit),
-      i.status === "banned" && h("span", { class: "note" }, "cross banlandı" + (i.note ? ": " + i.note : "")),
+      i.status === "banned" && h("span", { class: "note" }, i.real === "open" ? `${D.channel} kanalında banlı` : "cross banlandı" + (i.note ? ": " + i.note : "")),
+      i.status === "open" && i.real === "banned" && h("span", { class: "note err" }, `başka kanallarda banlandı, ${D.channel} kanalında banlı değil`),
       i.status === "dismissed" && h("span", { class: "note" }, "geçildi"),
-      i.status === "open" && i.note && h("span", { class: "note err" }, i.note),
-      h("div", { class: "btns" }, i.status === "open"
-        ? [banBtn, i.kind !== "bot" && h("button", { class: "btn", title: "Kalıba uymasa da reklam botu say: Reklam botları sekmesine geçer", onclick: () => act({ action: "markbot", id: i.id }) }, "Reklam botu"),
-           h("button", { class: "btn", onclick: () => act({ action: "dismiss", id: i.id }) }, "Geç")]
-        : h("button", { class: "btn", onclick: () => act({ action: "reopen", id: i.id }) }, "Geri al"))),
+      i.status === "open" && i.real !== "banned" && i.note && h("span", { class: "note err" }, i.note),
+      h("div", { class: "btns" }, i.status === "open"  // reklam botu: yalnızca cross ban
+        ? [i.kind !== "bot" && D.channel && hereBtn, banBtn,
+           i.kind !== "bot" && h("button", { class: "btn", title: "Kalıba uymasa da reklam botu say: Reklam botları sekmesine geçer", onclick: () => act({ action: "markbot", ids: i.ids }) }, "Reklam botu"),
+           h("button", { class: "btn", onclick: () => act({ action: "dismiss", ids: i.ids }) }, "Geç")]
+        : i.real !== "open" && h("button", { class: "btn", onclick: () => act({ action: "reopen", ids: i.ids }) }, "Geri al"))),
     h("div", { class: "msgs" }, i.messages.length
       ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, i.channels.length > 1 ? `[${m.channel}] ` : "", content(m.content))))
       : h("div", { class: "none" }, "Bu kanallarda kayıtlı mesajı bulunamadı")));
@@ -176,7 +187,8 @@ function draw() {
   $("root").replaceChildren(h("div", null,
     h("h1", null, "Cross ban"),
     h("p", { class: "hint" }, D.watched.length
-      ? `İzlediğin kanallarda (${D.watched.join(", ")}) kalıcı ban yiyenler. Mesajı reklam botu kalıplarına uyanlar ayrı listelenir. Cross ban, Genel sayfasında cross ban'e katılan kanallarında banlar.`
+      ? (D.channel ? `Liste panelde seçili kanala göre: ${D.channel} kanalında banlı olmayanlar açık, banlı olanlar Kapananlar'da. Elle atılan banları görmesi için "Kicklog'dan geçmiş banları çek". ` : "")
+        + `İzlediğin kanallarda (${D.watched.join(", ")}) kalıcı ban yiyenler. Mesajı reklam botu kalıplarına uyanlar ayrı listelenir. Cross ban, Genel sayfasında cross ban'e katılan kanallarında banlar.`
       : "İzleme modunda kanal yok. Kurulum'da moderatör olmadığın bir kanalı izleme moduyla ekleyince oradaki banlar buraya düşer."),
     h("div", { class: "bar" },
       h("button", { class: "btn primary", disabled: j.busy || !D.watched.length, onclick: () => act({ action: "pull" }) }, "Kicklog'dan geçmiş banları çek"),
