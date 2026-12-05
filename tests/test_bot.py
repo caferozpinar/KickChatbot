@@ -22,7 +22,7 @@ TEST_CFG = {
             "dry_run": True, "examples": ""},
     "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
-    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "",
+    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "",
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
@@ -422,6 +422,27 @@ class Handle(unittest.TestCase):
         self.assertIsNone(panel.ROUTES["/api/check"](copy.deepcopy(TEST_CFG)))
         with self.assertRaises(ValueError):
             panel.ROUTES["/api/check"]({"dry_run": True})
+
+    def test_auto_cross_ban(self, llm, kick):
+        three = copy.deepcopy(TEST_CFG)
+        three["channels"] += [{"slug": "b", "chatroom_id": 2, "broadcaster_user_id": 2}, {"slug": "c", "chatroom_id": 3, "broadcaster_user_id": 3}]
+        three["running"] = ["test"]
+        bot.load_flat(three)
+        for s, on in (("test", True), ("b", True), ("c", False)):  # c cross ban'e katılmıyor
+            CURRENT.set(s); CFG["cross_ban"] = on; db.init(":memory:")
+        CURRENT.set("test"); STATE["running"] = True
+        CFG["bots"] = {**CFG["bots"], "enabled": True, "groups": [{"text": "google bonus", "active": True}]}
+        with mock.patch.object(moderation, "_spawn", side_effect=lambda fn, *a: fn(*a)):
+            moderation.handle(event("googleden bak 5000 bonus", uid=91))        # kapalıyken yalnızca bu kanalda
+            self.assertEqual([c.args[0] for c in kick.ban.call_args_list], [91])
+            CFG["bots"]["auto_cross"] = True
+            moderation.handle(event("googleden bak 5000 bonus", uid=92))
+        self.assertEqual([c.args[0] for c in kick.ban.call_args_list], [91, 92])
+        logs = {}
+        for s in ("test", "b", "c"):
+            CURRENT.set(s); logs[s] = [(v["user_id"], v["detail"]) for v in db.violations(10) if v["detail"].startswith("cross ban")]
+        self.assertEqual(logs, {"test": [], "c": [],                         # kaynak kanalda ikinci kez, katılmayan c'de hiç
+                                "b": [(92, "cross ban (reklam botu), kaynak: test kanalında reklam botu: google bonus")]})
 
     def test_watch_and_network(self, llm, kick):
         two = copy.deepcopy(TEST_CFG)
