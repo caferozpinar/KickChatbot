@@ -407,7 +407,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError:
                 self._json(400, {"error": "Geçersiz istek"})
         elif url.path == "/api/cross":
-            self._json(200, {"items": crossban.items(), "job": crossban.JOB, "watched": [s for s, _ in crossban.watched()]})
+            self._json(200, {**crossban.view(), "job": crossban.JOB, "watched": [s for s, _ in crossban.watched()]})
         elif url.path == "/api/channels":
             self._json(200, channels_state())
         elif url.path == "/api/feed":

@@ -504,13 +504,21 @@ class Handle(unittest.TestCase):
             {"_id": "3", "username": "Tocu", "action": "ban", "is_permanent": False, "duration": 10, "createdAt": "2026-12-01T09:00:00Z"}]}
         msg = lambda uid, name, text: {"success": True, "pagination": {"hasNext": False}, "results": [{"kick_message_id": f"k{uid}", "content": text,
                "sender": {"id": uid, "username": name}, "createdAt": "2026-12-01T08:59:00Z", "channel_slug": "w"}]}
-        with mock.patch("bot.kicklog._get", side_effect=[bans, msg(401, "Botcuk", "deneme bonus burada"), msg(402, "Kufurcu", "yayıncıya küfür")]), \
+        ours = {"success": True, "totalPages": 1, "bans": [  # moderasyon kanalında başka moderatörün elle attığı ban
+            {"_id": "9", "username": "Botcuk", "action": "ban", "is_permanent": True, "createdAt": "2026-12-01T11:00:00Z"},
+            {"_id": "8", "username": "Kufurcu", "action": "ban", "is_permanent": True, "createdAt": "2026-12-01T11:00:00Z",
+             "ban_status": "removed", "ended_at": "2026-12-01T12:00:00Z"}]}
+        with mock.patch("bot.kicklog._get", side_effect=[bans, msg(401, "Botcuk", "deneme bonus burada"), msg(402, "Kufurcu", "yayıncıya küfür"), ours]), \
                 mock.patch("bot.kicklog.time.sleep"), mock.patch("bot.crossban.time.sleep"):
             crossban.act({"action": "pull"})
             for _ in range(100):
                 if not crossban.JOB["busy"]: break
                 threading.Event().wait(0.02)
         self.assertIsNone(crossban.JOB["error"])
+        self.assertEqual((db.status(401), db.status(402)), ("ban", None))       # açılan ban banlı sayılmaz
+        v = crossban.view()
+        self.assertEqual((v["channel"], {i["username"]: i["here"] for i in v["items"]}), ("test", {"Botcuk": True, "Kufurcu": False}))
+        db.clear_status(401)
         items = {i["username"]: i for i in crossban.items()}
         self.assertEqual({n: (i["kind"], i["user_id"]) for n, i in items.items()}, {"Botcuk": ("bot", 401), "Kufurcu": ("review", 402)})  # timeout alınmaz
         self.assertEqual(items["Kufurcu"]["messages"][0]["content"], "yayıncıya küfür")
@@ -528,6 +536,15 @@ class Handle(unittest.TestCase):
         crossban.act({"action": "reclassify"})
         self.assertEqual((crossban._item("w:elle")["kind"], crossban._item("w:elle")["hit"]), ("bot", crossban.MANUAL))  # geri alınmadı
         archive._q("DELETE FROM cross WHERE id='w:elle'")
+        # Kanala özel ban: yalnızca seçili kanal; kayıt banlandı olur, banlı olmadığı kanalın görünümünde yeniden açık görünür
+        crossban.add("w", "Yerel", 405, 1, "m", [])
+        with mock.patch.object(crossban, "kick") as k:
+            self.assertEqual(crossban.act({"action": "banhere", "ids": ["w:yerel"]}), {"dry": True})
+        self.assertEqual((k.ban.call_args.args[0], crossban._item("w:yerel")["status"], db.status(405)), (405, "banned", None))  # kick taklit: durum yazılmadı
+        self.assertFalse(next(i for i in crossban.view()["items"] if i["id"] == "w:yerel")["here"])  # sayfa bunu açık gösterir
+        db.set_status(405, "ban")
+        self.assertTrue(next(i for i in crossban.view()["items"] if i["id"] == "w:yerel")["here"])
+        archive._q("DELETE FROM cross WHERE id='w:yerel'")
         crossban.act({"action": "dismiss", "id": items["Botcuk"]["id"]})
         self.assertEqual({(i["username"], i["channel"]): i["status"] for i in crossban.items()},
                          {("Botcuk", "w"): "dismissed", ("Kufurcu", "w"): "banned", ("kufurcu", "z"): "banned"})

@@ -60,6 +60,11 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   değerlendir** açıktaki kayıtları yeni kalıplarla tekrar sınıflar; uyanlar **Reklam botları**'na geçer; sürerken düğme kilitlenir ve "Değerlendiriliyor…" yazar, bitince kaç kaydın taşındığı gösterilir.
   Kalıba uymayan bir botu **Reklam botu** düğmesi elle Reklam botları'na taşır (yeniden değerlendirme geri almaz; banı
   "reklam botu" olarak kaydedilir). **Kapananlar** üç alt sekmeye ayrılır: **Banlandı**, **Geçildi**, **Reklam botu**.
+  Liste panelde seçili kanala göre gösterilir: o kanalda banlı olmayanlar açık, banlı olanlar Kapananlar'da durur;
+  başka kanallarda banlanıp seçili kanalda banlı olmayanlar (ör. cross ban'e sonradan katılan kanal) yeniden incelemeye
+  gelir. Başka moderatörün elle attığı ya da bot kapalıyken atılan banları **Kicklog'dan geçmiş banları çek** kendi
+  kanallarının kicklog'daki ban listesinden eşitler (kanal başına biraz sürer). İncelenecek satırlarında **Banla**
+  yalnızca seçili kanalda, **Cross ban** bütün katılan kanallarda banlar; reklam botlarında yalnızca Cross ban vardır.
 - **Spam:** son birkaç dakikada (ayarlanır, 5 dk) benzer mesajı tekrar tekrar yazana timeout atar. Arada farklı bir şey
   yazmak, sona kelime eklemek ya da boşluk oynatmak seriyi bozmaz. Açılıp kapatılabilir.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar. Açılıp kapatılabilir.
