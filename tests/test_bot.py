@@ -523,6 +523,11 @@ class Handle(unittest.TestCase):
         self.assertEqual((r["dry"], [c.args[0] for c in k.ban.call_args_list]), (["test"], [402]))  # yalnızca moderasyon kanalında, bir kez
         self.assertIn("w, z kanalında", k.ban.call_args.args[1])
         self.assertTrue(db.violations(1)[0]["detail"].startswith("cross ban (reklam botu), kaynak: w, z"))  # yeniden değerlendirmede bota geçmişti
+        crossban.add("w", "Elle", 403, 1, "m", [{"content": "sıradan", "at": 0}])
+        crossban.act({"action": "markbot", "id": "w:elle"})                       # kalıba uymasa da elle reklam botu
+        crossban.act({"action": "reclassify"})
+        self.assertEqual((crossban._item("w:elle")["kind"], crossban._item("w:elle")["hit"]), ("bot", crossban.MANUAL))  # geri alınmadı
+        archive._q("DELETE FROM cross WHERE id='w:elle'")
         crossban.act({"action": "dismiss", "id": items["Botcuk"]["id"]})
         self.assertEqual({(i["username"], i["channel"]): i["status"] for i in crossban.items()},
                          {("Botcuk", "w"): "dismissed", ("Kufurcu", "w"): "banned", ("kufurcu", "z"): "banned"})

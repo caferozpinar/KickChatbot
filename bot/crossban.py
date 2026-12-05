@@ -5,6 +5,7 @@ import json, threading, time
 
 from . import CFG, CURRENT, ROOT, archive, db, kick, kicklog, rules, slugs
 
+MANUAL = "elle işaretlendi"  # panelden reklam botu sayılan kayıt: yeniden değerlendirme geri almaz
 JOB = {"busy": False, "what": "", "done": 0, "total": 0, "added": 0, "error": None}  # geçmiş çekme ya da toplu ban
 
 
@@ -110,6 +111,10 @@ def act(body):
         for g in _person(body["id"]):
             _set(g["id"], "dismissed" if action == "dismiss" else "open")
         return {}
+    if action == "markbot":  # kalıba uymasa da reklam botu: Reklam botları sekmesine geçer, banı "(reklam botu)" diye kaydedilir
+        for g in _person(body["id"]):
+            archive._q("UPDATE cross SET kind='bot', hit=? WHERE id=?", g["hit"] or MANUAL, g["id"])
+        return {}
     if action == "reclassify":
         return reclassify()
     if action in ("pull", "banbots"):
@@ -127,7 +132,7 @@ def reclassify():
     """Kalıplar değiştiyse açıktaki kayıtlar yeniden sınıflanır. Reklam botuna geçen kayıt sayısı."""
     moved = 0
     for i in items():
-        if i["status"] == "open" and (hit := classify(i["messages"])) != i["hit"]:
+        if i["status"] == "open" and i["hit"] != MANUAL and (hit := classify(i["messages"])) != i["hit"]:
             archive._q("UPDATE cross SET kind=?, hit=? WHERE id=?", "bot" if hit else "review", hit, i["id"])
             moved += bool(hit) and i["kind"] != "bot"
     return {"moved": moved}

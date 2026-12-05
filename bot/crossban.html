@@ -28,6 +28,7 @@ h1 { margin: 0 0 4px; font-size: 22px; }
 .tabs button { border: 0; background: none; padding: 8px 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 .tabs b { font-variant-numeric: tabular-nums; margin-left: 6px; }
+.tabs.sub button { padding: 5px 12px; font-size: 13px; }
 .tools { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .list { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .item { border-top: 1px solid var(--line); padding: 10px 14px; }
@@ -96,9 +97,10 @@ function sure(btn, fn) {
   setTimeout(() => { btn.classList.remove("sure"); btn.textContent = label; }, 3000);
 }
 
-let D = null, seen = "", tab = "bot", judging = false;  // judging: yeniden değerlendirme sürüyor
-try { tab = localStorage.getItem("cross.tab") || "bot"; } catch (e) {}
+let D = null, seen = "", tab = "bot", sub = "banned", judging = false;  // judging: yeniden değerlendirme sürüyor; sub: Kapananlar'ın alt sekmesi
+try { tab = localStorage.getItem("cross.tab") || "bot"; sub = localStorage.getItem("cross.sub") || "banned"; } catch (e) {}
 const TABS = [["bot", "Reklam botları"], ["review", "İncelenecek"], ["closed", "Kapananlar"]];
+const SUBS = [["banned", "Banlandı"], ["dismissed", "Geçildi"], ["bot", "Reklam botu"]];  // reklam botu: banlanan botlar
 // Aynı kişinin aynı durumdaki kanal kayıtları tek satır: kanallar ve bütün mesajlar birlikte (en yeni kayıt başta gelir).
 function people(items) {
   const g = new Map();
@@ -116,6 +118,7 @@ function people(items) {
   return [...g.values()];
 }
 const inTab = (i, t) => t === "closed" ? i.status !== "open" : i.status === "open" && i.kind === t;
+const inSub = (i, s) => s === "dismissed" ? i.status === "dismissed" : i.status === "banned" && (i.kind === "bot") === (s === "bot");
 
 async function refresh() {
   try {
@@ -157,7 +160,8 @@ function itemEl(i) {
       i.status === "dismissed" && h("span", { class: "note" }, "geçildi"),
       i.status === "open" && i.note && h("span", { class: "note err" }, i.note),
       h("div", { class: "btns" }, i.status === "open"
-        ? [banBtn, h("button", { class: "btn", onclick: () => act({ action: "dismiss", id: i.id }) }, "Geç")]
+        ? [banBtn, i.kind !== "bot" && h("button", { class: "btn", title: "Kalıba uymasa da reklam botu say: Reklam botları sekmesine geçer", onclick: () => act({ action: "markbot", id: i.id }) }, "Reklam botu"),
+           h("button", { class: "btn", onclick: () => act({ action: "dismiss", id: i.id }) }, "Geç")]
         : h("button", { class: "btn", onclick: () => act({ action: "reopen", id: i.id }) }, "Geri al"))),
     h("div", { class: "msgs" }, i.messages.length
       ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, i.channels.length > 1 ? `[${m.channel}] ` : "", content(m.content))))
@@ -165,7 +169,8 @@ function itemEl(i) {
 }
 
 function draw() {
-  const items = people(D.items), j = D.job, list = items.filter(i => inTab(i, tab));
+  const items = people(D.items), j = D.job, list = items.filter(i => inTab(i, tab) && (tab !== "closed" || inSub(i, sub)));
+  const closed = items.filter(i => inTab(i, "closed"));
   const bots = items.filter(i => inTab(i, "bot"));
   const bulk = h("button", { class: "btn ban", disabled: j.busy || !bots.length, onclick: () => sure(bulk, () => act({ action: "banbots" })) }, `Hepsini cross banla (${bots.length})`);
   $("root").replaceChildren(h("div", null,
@@ -182,6 +187,8 @@ function draw() {
       h("span", { class: "job" + (j.error ? " err" : "") }, jobText(j))),
     h("div", { class: "tabs" }, TABS.map(([k, l]) => h("button", { class: tab === k ? "on" : "", onclick: () => {
       tab = k; try { localStorage.setItem("cross.tab", k); } catch (e) {} draw(); } }, l, h("b", null, items.filter(i => inTab(i, k)).length)))),
+    tab === "closed" ? h("div", { class: "tabs sub" }, SUBS.map(([k, l]) => h("button", { class: sub === k ? "on" : "", onclick: () => {
+      sub = k; try { localStorage.setItem("cross.sub", k); } catch (e) {} draw(); } }, l, h("b", null, closed.filter(i => inSub(i, k)).length)))) : null,
     tab === "bot" && bots.length ? h("div", { class: "tools" }, bulk) : null,
     list.length ? h("div", { class: "list" }, list.map(itemEl))
       : h("div", { class: "empty" }, tab === "closed" ? "Kapanan kayıt yok." : "Bekleyen kayıt yok.")));
