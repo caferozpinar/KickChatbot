@@ -113,6 +113,8 @@ table.usertable.fixed { table-layout: fixed; } table.usertable.fixed th, table.u
 .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
 .tabs button { border: 1px solid var(--line); background: none; color: var(--muted); padding: 6px 14px; border-radius: 99px; cursor: pointer; }
 .tabs button.on { color: var(--text); border-color: var(--accent); }
+.tabs button.neg { color: var(--danger); border-color: var(--danger); }
+.tabs.wrap { flex-wrap: wrap; }
 .item-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line); text-transform: uppercase; letter-spacing: .4px; }
 .tag.open { color: var(--warn); border-color: var(--warn); }
@@ -189,9 +191,9 @@ const NAV = [
 // Açılıp kapatılabilen modüller: sayfa -> açık/kapalı ayarı. Kapalı modülün sekmesi menüde soluk görünür.
 const MODULES = { kelime: "blacklist.enabled", caps: "caps.enabled", spam: "spam.enabled", bot: "bots.enabled", model: "llm.enabled",
   duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled" };
-const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
-const ACTIONS = { delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
-let userQuery = "", userFilter = "", leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
+const ACTIONS = { unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
+let userQuery = "", userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
@@ -799,13 +801,23 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       : h("span", { class: "zero" }, "—");
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: userQuery,
       onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; render(); } } });
-    const filter = h("select", { title: "Filtre", style: "width:auto", onchange: e => { userFilter = e.target.value; users = null; render(); } },
-      [["", "Hepsi"], ["banned", "Şu an banlı"], ["timeout", "Şu an timeout'ta"], ["bans", "Ban yemiş"], ["timeouts", "Timeout yemiş"],
-       ["deleted", "Mesajı silinmiş"], ["strikes", "İhlal sayacı olan"]].map(([k, l]) => h("option", { value: k, selected: k === userFilter }, l)));
+    // Filtre: tıkla -> olanlar (yeşil), bir daha -> olmayanlar (kırmızı), bir daha -> kapalı. Seçilenlerin hepsi birden sağlanmalı.
+    const filter = h("div", { class: "tabs wrap", style: "margin:10px 0 0" }, [["banned", "Şu an banlı"], ["timeout", "Şu an timeout'ta"], ["bans", "Ban yemiş"],
+      ["unbanned", "Banı açılmış"], ["timeouts", "Timeout yemiş"], ["deleted", "Mesajı silinmiş"], ["strikes", "İhlal sayacı olan"]].map(([k, l]) => {
+        const on = userFilter.includes(k), neg = userFilter.includes("-" + k);
+        return h("button", { class: on ? "on" : neg ? "neg" : "", title: "Tıkla: olanlar / olmayanlar / kapalı", onclick: () => {
+          userFilter = userFilter.filter(f => f.replace("-", "") !== k).concat(on ? ["-" + k] : neg ? [] : [k]); users = null; render(); } },
+          (on ? "✓ " : neg ? "✗ " : "") + l);
+      }), userFilter.length ? h("button", { onclick: () => { userFilter = []; users = null; render(); } }, "Filtreleri temizle") : null);
+    const sync = h("button", { class: "btn", title: "Kicklog'da bu kanalda açılmış görünen banları kaydeder", onclick: async () => {
+      sync.disabled = true;
+      try { const r = await api("/api/unbans", {}); toast(`${r.added} yeni açılan ban kaydedildi`); users = null; render(); }
+      catch (e) { toast(e.message, true); sync.disabled = false; } } }, "Kicklog'dan açılan banları çek");
     return [...head("Kullanıcılar", "Kural ihlali yapmış ya da ceza almış kullanıcılar. Detay'a basınca kullanıcının bütün kanallardaki geçmişi açılır. Liste seçili kanala aittir."),
-      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search), filter,
+      botTabs(userBots, k => { userBots = k; users = null; render(); }),
+      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; render(); } }, "Ara"),
-        userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; render(); } }, "Temizle"))),
+        userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; render(); } }, "Temizle"), sync), filter),
       users.length ? card(null, h("table", { class: "usertable fixed" },
         h("colgroup", null, ["", "175px", "80px", "70px", "50px", "90px", "120px", "140px"].map(w => h("col", w ? { style: "width:" + w } : null))),
         h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", null, "Durum"), h("th", { class: "n", title: "Silinen mesaj sayısı" }, "Silinen"), h("th", { class: "n" }, "Timeout"),
@@ -820,7 +832,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
               if (!confirm(`${u.username} kullanıcısının ihlal sayacı sıfırlansın mı? (Geçmiş kayıtlar silinmez.)`)) return;
               try { await api("/api/action", { action: "reset_user", user_id: u.user_id }); await loadUsers(); } catch (e) { toast(e.message, true); } } }, "Sayacı sıfırla") : null)),
           ]))))
-        : h("div", { class: "empty" }, userQuery || userFilter ? "Bu aramaya uyan kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
+        : h("div", { class: "empty" }, userQuery || userFilter.length ? "Bu aramaya uyan kullanıcı yok." : "Henüz kayıtlı bir ihlal yok."),
       h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
   },
   profil() { return [profFrame]; },
@@ -911,6 +923,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: logQuery,
       onkeydown: e => { if (e.key === "Enter") { logQuery = search.value.trim(); logs = null; render(); } } });
     return [...head("Kayıtlar", "Bu kanaldaki bütün işlemler, en yeniden eskiye: botun, panelin, geçici moderatörlerin ve diğer moderatörlerin silme, timeout ve banları. Kayıtlar silinmez."),
+      botTabs(logBots, k => { logBots = k; logs = null; render(); }),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { logQuery = search.value.trim(); logs = null; render(); } }, "Ara"))),
       logs.length ? h("div", null, h("section", { class: "card log" }, logs.map(v => {
@@ -1016,17 +1029,21 @@ async function openPinned() {
     w.document.body.append(h("iframe", { src: location.origin + "/chat?pip=1", style: "border:0;width:100vw;height:100vh;display:block" }));
   } catch (e) { toast("Üstte açılamadı: " + e.message, true); }
 }
+// Kayıtlar ve Kullanıcılar: reklam botu kayıtları (botun yakaladıkları, cross banlar) ayrı sekmede, normal moderasyonu boğmasın.
+let logBots = false, userBots = false;
+const botTabs = (on, pick) => h("div", { class: "tabs" }, [[false, "Normal"], [true, "Reklam botları"]].map(([k, l]) =>
+  h("button", { class: on === k ? "on" : "", onclick: () => pick(k) }, l)));
 function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
 let logs = null, logQuery = "", logMore = false;
 async function loadLogs(before) {
   try {
-    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + (before ? "&before=" + before : ""));
+    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + (logBots ? "&bots=1" : "") + (before ? "&before=" + before : ""));
     logs = before ? logs.concat(page100) : page100; logMore = page100.length === 100;
     if (page === "kayit") render();
   } catch (e) { toast(e.message, true); }
 }
 async function loadUsers() {
-  try { users = await api("/api/users?q=" + encodeURIComponent(userQuery) + "&f=" + userFilter); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
+  try { users = await api("/api/users?q=" + encodeURIComponent(userQuery) + "&f=" + userFilter.join(",") + (userBots ? "&bots=1" : "")); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
 }
 async function loadItems() {
   try {

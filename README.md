@@ -50,8 +50,10 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   getirir ve her kişinin o kanaldaki mesajlarını reklam botu kalıplarından geçirir: uyanlar **Reklam botları**
   sekmesine (tek tek ya da **Hepsini cross banla**), diğerleri mesajlarıyla birlikte **İncelenecek** sekmesine gider.
   Yayıncıya hakaret gibi ciddi olanları **Cross ban**, gerisini **Geç** ile kapatırsın. Cross ban, Genel sayfasında
-  cross ban'e katılan moderasyon kanallarında banlar (yazdırma modundaki kanalda yalnızca kaydedilir). Kalıp
-  ekledikten sonra çekme düğmesine yeniden basınca açıktaki kayıtlar yeni kalıplarla tekrar sınıflanır.
+  cross ban'e katılan moderasyon kanallarında banlar (yazdırma modundaki kanalda yalnızca kaydedilir). Birden fazla
+  kanalda banlanan kişi tek satırda görünür: banlandığı kanallar ve bütün kanallardaki mesajları birlikte; düğmeler
+  kişinin hepsine uygulanır ve ban sebebine bütün kanallar yazılır. Bota yeni kalıp tanıttıktan sonra **Yeniden
+  değerlendir** açıktaki kayıtları yeni kalıplarla tekrar sınıflar; uyanlar **Reklam botları**'na geçer.
 - **Spam:** son birkaç dakikada (ayarlanır, 5 dk) benzer mesajı tekrar tekrar yazana timeout atar. Arada farklı bir şey
   yazmak, sona kelime eklemek ya da boşluk oynatmak seriyi bozmaz. Açılıp kapatılabilir.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar. Açılıp kapatılabilir.
@@ -65,7 +67,14 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   Modüllerin açık/kapalı durumu da paylaşılır. Eski sürümlerin JSON metni de okunur. Gelen koddan hangi
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
-- **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı.
+- **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı. Filtre
+  düğmelerine bir kez basınca olanlar (✓), iki kez basınca olmayanlar (✗) listelenir; seçilenlerin hepsi birden
+  sağlanmalı (ör. ✓ Şu an banlı ✓ Mesajı silinmiş ✗ Timeout yemiş). **Banı açılmış**: banlandıktan sonra chate yazmış,
+  panelden banı açılmış ya da kicklog'da banı açılmış görünen. **Kicklog'dan açılan banları çek** seçili kanalda
+  açılan kalıcı banları kicklog'dan alıp kaydeder.
+- **Reklam botları sekmesi:** Kayıtlar ve Kullanıcılar'da reklam botu kayıtları (botun yakaladıkları ve reklam botu
+  diye atılan cross banlar) ayrı sekmededir; normal moderasyon takibini boğmaz. Başka sebeple atılan cross banlar
+  normal sekmede kalır. Kullanıcı, bütün kayıtları reklam botuysa bot sekmesinde görünür.
 - **Kullanıcı geçmişi:** bir kullanıcı adı yaz (ya da Kullanıcılar'da Detay'a bas): bütün kanallardaki mesajları,
   silinen mesajları ve hangi kanalda kimden ban/timeout yediği görünür. Mesaj geçmişi bulunan her kanalın altında iki
   düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili

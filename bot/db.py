@@ -135,10 +135,10 @@ def reset(user_id, rule=None):
         _q("DELETE FROM counters WHERE user_id=?", user_id)
 
 
-def log(user_id, username, rule, count, action, detail, evidence, status="done"):
+def log(user_id, username, rule, count, action, detail, evidence, status="done", at=None):
     """evidence: mesaj satırları (id, user_id, username, content). status 'open' ise inceleme kuyruğuna düşer."""
     _q("INSERT INTO violations(at,user_id,username,rule,count,action,detail,evidence,status) VALUES(?,?,?,?,?,?,?,?,?)",
-       time.time(), user_id, username, rule, count, action, detail,
+       at or time.time(), user_id, username, rule, count, action, detail,
        json.dumps([{k: m[k] for k in ("id", "user_id", "username", "content")} for m in evidence], ensure_ascii=False),
        status)
 
@@ -184,22 +184,31 @@ def _like(name):
 
 USER_FILTERS = {  # Kullanıcılar sayfasındaki filtre: anahtar -> koşul
     "": "1", "banned": "state = 'ban'", "timeout": "state = 'timeout' AND until > CAST(strftime('%s','now') AS REAL)",
-    "bans": "bans > 0", "timeouts": "timeouts > 0", "deleted": "deleted > 0", "strikes": "strikes > 0"}
+    "bans": "bans > 0", "timeouts": "timeouts > 0", "deleted": "deleted > 0", "strikes": "strikes > 0",
+    # banı açılmış: son bandan sonra chate yazmış ya da açıldığı kaydedilmiş (panel, kicklog)
+    "unbanned": "last_ban IS NOT NULL AND (COALESCE(last_msg, 0) > last_ban OR COALESCE(last_unban, 0) > last_ban)"}
 
 
-def users(name="", kind=""):
+BOT = "(rule = 'bot' OR COALESCE(detail, '') LIKE 'cross ban (reklam botu)%')"  # reklam botu kaydı: botun yakaladığı ya da bot diye atılan cross ban
+
+
+def users(name="", kinds=(), bots=False):
     """Kullanıcı başına özet: kaç mesajı silindi, kaç timeout ve ban yedi, güncel ihlal sayacı. En son olay başta.
-    kind: USER_FILTERS anahtarlarından biri."""
+    kinds: USER_FILTERS anahtarları, hepsi birden (ve) sağlanmalı; başında '-' olan sağlanmamalı. bots: bütün kayıtları
+    reklam botu olanlar, değilse diğerleri."""
+    where = " AND ".join(f"{'NOT ' if k[0] == '-' else ''}COALESCE(({USER_FILTERS[k.lstrip('-')]}), 0)" for k in kinds if k) or "1"
     decay()
     return _q(f"""SELECT * FROM (
         SELECT v.user_id, MAX(v.username) username, MAX(v.at) last,
                SUM(v.action IN ('delete', 'sil') OR (v.rule IN ('blacklist', 'bot') AND v.action IN ('timeout', 'ban'))) deleted,
                SUM(v.action = 'timeout') timeouts, SUM(v.action = 'ban') bans,
+               MAX(CASE WHEN v.action = 'ban' THEN v.at END) last_ban, MAX(CASE WHEN v.action = 'unban' THEN v.at END) last_unban,
+               (SELECT MAX(m.at) FROM messages m WHERE m.user_id = v.user_id) last_msg,
                COALESCE((SELECT c.count FROM counters c WHERE c.user_id = v.user_id AND c.rule = 'blacklist'), 0) strikes,
                (SELECT s.state FROM status s WHERE s.user_id = v.user_id) state,
                (SELECT s.until FROM status s WHERE s.user_id = v.user_id) until
-        FROM violations v GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\'
-        ) WHERE {USER_FILTERS[kind]} ORDER BY last DESC LIMIT 500""", _like(name))
+        FROM violations v GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\' AND (SUM(NOT {BOT}) = 0) = ?
+        ) WHERE {where} ORDER BY last DESC LIMIT 500""", _like(name), bool(bots))
 
 
 def violations(n, status=None):
@@ -209,10 +218,23 @@ def violations(n, status=None):
     return _q("SELECT * FROM violations ORDER BY id DESC LIMIT ?", n)
 
 
-def log_page(before=None, name="", n=100):
-    """Kayıtlar sayfası: en yeniden eskiye, 'before' id'sinden öncekiler; name verilirse kullanıcı adında arar."""
-    return _q("""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?""",
-              before or 2**62, _like(name), n)
+def log_page(before=None, name="", n=100, bots=False):
+    """Kayıtlar sayfası: en yeniden eskiye, 'before' id'sinden öncekiler; name verilirse kullanıcı adında arar.
+    bots: yalnızca reklam botu kayıtları, değilse diğerleri."""
+    return _q(f"""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' AND {BOT} = ? ORDER BY id DESC LIMIT ?""",
+              before or 2**62, _like(name), bool(bots), n)
+
+
+def unbanned(name, by, at, source):
+    """Kanalda banı açılan kullanıcıyı kaydeder (aynı an ikinci kez yazılmaz); son bandan sonra açıldıysa durumu temizlenir.
+    Kullanıcı bu kanalda tanınmıyorsa (mesajı ya da kaydı yoksa) False."""
+    u = find_user(name) or next((dict(r) for r in _q("SELECT user_id, username FROM violations WHERE username=? COLLATE NOCASE LIMIT 1", name)), None)
+    if not u or _q("SELECT 1 FROM violations WHERE user_id=? AND action='unban' AND at=?", u["user_id"], at):
+        return False
+    log(u["user_id"], u["username"], source, 0, "unban", f"{by} açtı" if by else "", [], at=at)
+    if at > (_q("SELECT MAX(at) a FROM violations WHERE user_id=? AND action='ban'", u["user_id"])[0]["a"] or 0):
+        clear_status(u["user_id"])
+    return True
 
 
 def find_user(name):

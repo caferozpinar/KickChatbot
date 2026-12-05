@@ -57,7 +57,14 @@ def _set(item_id, status, note=""):
     archive._q("UPDATE cross SET status=?, note=? WHERE id=?", status, note, item_id)
 
 
-def everywhere(uid, name, why):
+def _person(item_id):
+    """Kaydın kişisinin aynı durumdaki (açık ya da kapalı) bütün kanal kayıtları: sayfada tek satır, işlemler hepsine."""
+    it = _item(item_id)
+    rows = [dict(r) for r in archive._q("SELECT * FROM cross WHERE lower(username)=? ORDER BY at DESC", it["username"].lower())]
+    return [r for r in rows if (r["status"] == "open") == (it["status"] == "open")]
+
+
+def everywhere(uid, name, why, bot=False):
     """Cross ban'e katılan bütün moderasyon kanallarında banlar; her kanal kendi yazdırma moduna uyar, bir kanaldaki hata
     diğerlerini durdurmaz. Orada zaten banlıysa atlanır."""
     out = {"done": [], "dry": [], "already": [], "failed": []}
@@ -69,7 +76,7 @@ def everywhere(uid, name, why):
                 return out["already"].append(slug)
             try:
                 kick.ban(uid, f"Cross ban ({why})"[:100])
-                db.log(uid, name, "panel", 0, "ban", f"cross ban, kaynak: {why}", [])
+                db.log(uid, name, "panel", 0, "ban", f"cross ban{' (reklam botu)' if bot else ''}, kaynak: {why}", [])
                 out["dry" if CFG["dry_run"] else "done"].append(slug)
             except Exception as e:
                 out["failed"].append({"slug": slug, "error": str(e)[:200]})
@@ -80,16 +87,18 @@ def everywhere(uid, name, why):
 
 
 def ban(item_id):
-    it = _item(item_id)
-    uid = it["user_id"]
+    group = _person(item_id)
+    it = group[0]
+    uid = next((r["user_id"] for r in group if r["user_id"]), None)
     if not uid:  # geçmişten gelen banda kicklog'da o kanalda mesajı yoksa: başka kanaldaki mesajından bulunur
         rows, _ = kicklog.search(it["username"], pages=1)
         if not rows:
             raise ValueError(f"{it['username']}: Kick numarası bulunamadı (kicklog'da hiç mesajı yok)")
         uid = rows[0]["user_id"]
-        archive._q("UPDATE cross SET user_id=? WHERE id=?", uid, item_id)
-    r = everywhere(uid, it["username"], f"{it['channel']} kanalında banlandı")
-    _set(item_id, "banned", ", ".join(r["done"] + [s + " (yazdırma)" for s in r["dry"]]))
+        archive._q("UPDATE cross SET user_id=? WHERE lower(username)=?", uid, it["username"].lower())
+    r = everywhere(uid, it["username"], f"{', '.join(sorted({g['channel'] for g in group}))} kanalında banlandı", any(g["kind"] == "bot" for g in group))
+    for g in group:
+        _set(g["id"], "banned", ", ".join(r["done"] + [s + " (yazdırma)" for s in r["dry"]]))
     return r
 
 
@@ -98,9 +107,11 @@ def act(body):
     if action == "ban":
         return ban(body["id"])
     if action in ("dismiss", "reopen"):
-        _item(body["id"])
-        _set(body["id"], "dismissed" if action == "dismiss" else "open")
+        for g in _person(body["id"]):
+            _set(g["id"], "dismissed" if action == "dismiss" else "open")
         return {}
+    if action == "reclassify":
+        return reclassify()
     if action in ("pull", "banbots"):
         if JOB["busy"]:
             raise ValueError("Önceki iş sürüyor, bitince tekrar dene")
@@ -112,12 +123,20 @@ def act(body):
     raise ValueError("Bilinmeyen işlem")
 
 
+def reclassify():
+    """Kalıplar değiştiyse açıktaki kayıtlar yeniden sınıflanır. Reklam botuna geçen kayıt sayısı."""
+    moved = 0
+    for i in items():
+        if i["status"] == "open" and (hit := classify(i["messages"])) != i["hit"]:
+            archive._q("UPDATE cross SET kind=?, hit=? WHERE id=?", "bot" if hit else "review", hit, i["id"])
+            moved += bool(hit) and i["kind"] != "bot"
+    return {"moved": moved}
+
+
 def _pull():
     """Kicklog'dan izlenen kanalların bütün kalıcı banları; listede olmayan her kişinin o kanaldaki mesajları çekilip sınıflanır."""
     try:
-        for i in items():  # kalıplar değiştiyse açıktaki kayıtlar yeniden sınıflanır
-            if i["status"] == "open" and (hit := classify(i["messages"])) != i["hit"]:
-                archive._q("UPDATE cross SET kind=?, hit=? WHERE id=?", "bot" if hit else "review", hit, i["id"])
+        reclassify()
         known, todo = {r["id"] for r in archive._q("SELECT id FROM cross")}, {}
         for slug, room in watched():
             for b in kicklog.channel_bans(room):
@@ -141,7 +160,7 @@ def _pull():
 
 def _ban_bots():
     try:
-        bots = [i for i in items() if i["kind"] == "bot" and i["status"] == "open"]
+        bots = {i["username"].lower(): i for i in items() if i["kind"] == "bot" and i["status"] == "open"}.values()  # kişi başına bir
         JOB["total"] = len(bots)
         for i in bots:
             try:

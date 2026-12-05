@@ -101,11 +101,14 @@ def stats(username):
 
 
 def channel_bans(chatroom_id, pages=50):
-    """Kanalda atılan kalıcı banlar (timeout'lar hariç), en yeni başta: [{id, username, at, by}]."""
+    """Kanalda atılan kalıcı banlar (timeout'lar hariç), en yeni başta: [{id, username, at, by, removed, unbanned_by, ended}].
+    removed: ban sonradan açıldı; ended: açıldığı an."""
     out = []
     for page in range(1, pages + 1):
         data = _get(f"/api/bans/channel/{int(chatroom_id)}", {"page": page, "limit": 100})
-        out += [{"id": b["_id"], "username": b["username"], "at": epoch(b["createdAt"]), "by": b.get("moderator_username") or ""}
+        out += [{"id": b["_id"], "username": b["username"], "at": epoch(b["createdAt"]), "by": b.get("moderator_username") or "",
+                 "removed": b.get("ban_status") == "removed", "unbanned_by": b.get("unbanned_by_username") or "",
+                 "ended": epoch(b["ended_at"]) if b.get("ended_at") else None}
                 for b in data.get("bans") or [] if b.get("action") == "ban" and b.get("is_permanent")]
         if page >= (data.get("totalPages") or 1):
             break

@@ -23,7 +23,7 @@ def violations(query):
 
 def log_page(query):
     before = int(query["before"][0]) if query.get("before") else None
-    return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50])]
+    return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50], bots=query.get("bots") == ["1"])]
 
 
 def _imported(r):
@@ -228,6 +228,7 @@ def chat_action(body):
         return {"cross": cross_ban(uid, name, body["ch"])}
     elif act == "unban":
         kick.unban(uid)
+        db.unbanned(name, "panel", time.time(), "panel")
     else:
         raise ValueError("Bilinmeyen aksiyon")
     return {"dry": dry}
@@ -284,6 +285,7 @@ def action(body):
             return {"cross": r}
         elif act == "unban":
             kick.unban(uid)
+            db.unbanned(users[uid], "panel", time.time(), "panel")
             note = f"{users[uid]}: timeout/ban kaldırıldı"
         elif act == "reset":
             db.reset(uid)
@@ -291,6 +293,15 @@ def action(body):
         else:
             raise ValueError("Bilinmeyen aksiyon")
     db.annotate(v["id"], note + dry)
+
+
+def unbans(body):
+    """Kicklog'dan seçili kanalda açılmış kalıcı banlar Kayıtlar'a yazılır (Kullanıcılar'daki 'Banı açılmış' filtresi için)."""
+    c = channel()
+    if not (c and c["chatroom_id"]):
+        raise ValueError("Önce Kurulum sayfasından kanalı bağla")
+    return {"added": sum(db.unbanned(b["username"], b["unbanned_by"], b["ended"] or b["at"], "kicklog")
+                         for b in kicklog.channel_bans(c["chatroom_id"]) if b["removed"])}
 
 
 def run(body):
@@ -339,7 +350,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/backfill": backfill, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -376,8 +387,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(200, state())
         elif url.path == "/api/users":
             q = urllib.parse.parse_qs(url.query)
-            kind = q.get("f", [""])[0]
-            self._json(200, [dict(u) for u in db.users(q.get("q", [""])[0][:50], kind if kind in db.USER_FILTERS else "")])
+            kinds = [k for k in q.get("f", [""])[0].split(",") if k.lstrip("-") in db.USER_FILTERS and k.lstrip("-")]
+            self._json(200, [dict(u) for u in db.users(q.get("q", [""])[0][:50], kinds, q.get("bots") == ["1"])])
         elif url.path in ("/api/emotes", "/api/badges"):
             try:
                 q = urllib.parse.parse_qs(url.query)

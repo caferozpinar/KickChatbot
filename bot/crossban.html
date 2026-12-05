@@ -95,6 +95,22 @@ function sure(btn, fn) {
 let D = null, seen = "", tab = "bot";
 try { tab = localStorage.getItem("cross.tab") || "bot"; } catch (e) {}
 const TABS = [["bot", "Reklam botları"], ["review", "İncelenecek"], ["closed", "Kapananlar"]];
+// Aynı kişinin aynı durumdaki kanal kayıtları tek satır: kanallar ve bütün mesajlar birlikte (en yeni kayıt başta gelir).
+function people(items) {
+  const g = new Map();
+  for (const i of items) {
+    const k = i.username.toLowerCase() + (i.status === "open" ? "" : ":closed"), msgs = i.messages.map(m => ({ ...m, channel: i.channel }));
+    const p = g.get(k);
+    if (!p) { g.set(k, { ...i, channels: [i.channel], by: i.banned_by ? [i.banned_by] : [], messages: msgs }); continue; }
+    if (!p.channels.includes(i.channel)) p.channels.push(i.channel);
+    if (i.banned_by && !p.by.includes(i.banned_by)) p.by.push(i.banned_by);
+    p.messages.push(...msgs);
+    if (i.kind === "bot") { p.kind = "bot"; p.hit ||= i.hit; }
+    p.note ||= i.note;
+  }
+  for (const p of g.values()) p.messages.sort((a, b) => b.at - a.at);
+  return [...g.values()];
+}
 const inTab = (i, t) => t === "closed" ? i.status !== "open" : i.status === "open" && i.kind === t;
 
 async function refresh() {
@@ -131,7 +147,7 @@ function itemEl(i) {
   return h("div", { class: "item" },
     h("div", { class: "head" },
       h("button", { class: "name", title: "Kullanıcı geçmişini aç", onclick: () => parent.openUser ? parent.openUser(i.user_id, i.username) : open("/profile?name=" + encodeURIComponent(i.username)) }, i.username),
-      h("span", { class: "meta" }, `${i.channel} · ${full(i.at)}${i.banned_by ? " · banlayan: " + i.banned_by : ""}`),
+      h("span", { class: "meta" }, `${i.channels.length > 1 ? i.channels.length + " kanalda banlı: " : ""}${i.channels.join(", ")} · ${full(i.at)}${i.by.length ? " · banlayan: " + i.by.join(", ") : ""}`),
       i.hit && h("span", { class: "hit", title: "Uyan reklam botu kalıbı" }, i.hit),
       i.status === "banned" && h("span", { class: "note" }, "cross banlandı" + (i.note ? ": " + i.note : "")),
       i.status === "dismissed" && h("span", { class: "note" }, "geçildi"),
@@ -140,12 +156,12 @@ function itemEl(i) {
         ? [banBtn, h("button", { class: "btn", onclick: () => act({ action: "dismiss", id: i.id }) }, "Geç")]
         : h("button", { class: "btn", onclick: () => act({ action: "reopen", id: i.id }) }, "Geri al"))),
     h("div", { class: "msgs" }, i.messages.length
-      ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, content(m.content))))
-      : h("div", { class: "none" }, "Bu kanalda kayıtlı mesajı bulunamadı")));
+      ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, i.channels.length > 1 ? `[${m.channel}] ` : "", content(m.content))))
+      : h("div", { class: "none" }, "Bu kanallarda kayıtlı mesajı bulunamadı")));
 }
 
 function draw() {
-  const items = D.items, j = D.job, list = items.filter(i => inTab(i, tab));
+  const items = people(D.items), j = D.job, list = items.filter(i => inTab(i, tab));
   const bots = items.filter(i => inTab(i, "bot"));
   const bulk = h("button", { class: "btn ban", disabled: j.busy || !bots.length, onclick: () => sure(bulk, () => act({ action: "banbots" })) }, `Hepsini cross banla (${bots.length})`);
   $("root").replaceChildren(h("div", null,
@@ -155,6 +171,8 @@ function draw() {
       : "İzleme modunda kanal yok. Kurulum'da moderatör olmadığın bir kanalı izleme moduyla ekleyince oradaki banlar buraya düşer."),
     h("div", { class: "bar" },
       h("button", { class: "btn primary", disabled: j.busy || !D.watched.length, onclick: () => act({ action: "pull" }) }, "Kicklog'dan geçmiş banları çek"),
+      h("button", { class: "btn", disabled: j.busy, title: "Açıktaki kayıtları güncel reklam botu kalıplarına göre yeniden sınıflar",
+        onclick: () => act({ action: "reclassify" }, r => toast(r.moved ? `${r.moved} kayıt reklam botlarına taşındı` : "Yeni uyan kayıt yok")) }, "Yeniden değerlendir"),
       h("span", { class: "job" + (j.error ? " err" : "") }, jobText(j))),
     h("div", { class: "tabs" }, TABS.map(([k, l]) => h("button", { class: tab === k ? "on" : "", onclick: () => {
       tab = k; try { localStorage.setItem("cross.tab", k); } catch (e) {} draw(); } }, l, h("b", null, items.filter(i => inTab(i, k)).length)))),
