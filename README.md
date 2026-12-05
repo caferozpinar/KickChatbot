@@ -58,6 +58,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   kanalda banlanan kişi tek satırda görünür: banlandığı kanallar ve bütün kanallardaki mesajları birlikte; düğmeler
   kişinin hepsine uygulanır ve ban sebebine bütün kanallar yazılır. Bota yeni kalıp tanıttıktan sonra **Yeniden
   değerlendir** açıktaki kayıtları yeni kalıplarla tekrar sınıflar; uyanlar **Reklam botları**'na geçer; sürerken düğme kilitlenir ve "Değerlendiriliyor…" yazar, bitince kaç kaydın taşındığı gösterilir.
+  Kalıba uymayan bir botu **Reklam botu** düğmesi elle Reklam botları'na taşır (yeniden değerlendirme geri almaz; banı
+  "reklam botu" olarak kaydedilir). **Kapananlar** üç alt sekmeye ayrılır: **Banlandı**, **Geçildi**, **Reklam botu**.
 - **Spam:** son birkaç dakikada (ayarlanır, 5 dk) benzer mesajı tekrar tekrar yazana timeout atar. Arada farklı bir şey
   yazmak, sona kelime eklemek ya da boşluk oynatmak seriyi bozmaz. Açılıp kapatılabilir.
 - **Caps:** art arda tamamı büyük harf yazana timeout atar. Açılıp kapatılabilir.
