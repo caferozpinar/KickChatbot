@@ -282,11 +282,24 @@ class Handle(unittest.TestCase):
                               "duration": 2, "expires_at": "2099-01-01T00:00:00+00:00"})
         by = {u["user_id"]: u for u in db.users()}
         self.assertEqual((by[5]["state"], by[4]["state"], by[4]["until"]), ("ban", "timeout", 4070908800))
-        ids = lambda f: {u["user_id"] for u in db.users("", f)}
+        ids = lambda *f: {u["user_id"] for u in db.users("", f)}
         self.assertEqual((ids("banned"), ids("timeout"), ids("bans") >= {5}, ids("timeouts") >= {4}), ({5}, {4}, True, True))
         self.assertNotIn(5, ids("timeout"))
+        self.assertEqual((ids("bans", "deleted"), ids("bans", "-deleted")), ({9}, {5}))    # ve; '-' olmayanlar
+        self.assertNotIn(5, ids("unbanned"))
         moderation.handle(event("selam", uid=5))  # yazabiliyorsa banı kalkmıştır
         self.assertIsNone({u["user_id"]: u for u in db.users()}[5]["state"])
+        self.assertEqual(ids("unbanned"), {5})
+        db.set_status(9, "ban")                                                     # kicklog'dan açılan ban: durum da temizlenir
+        unban = {"success": True, "totalPages": 1, "bans": [
+            {"_id": "u1", "username": "u9", "action": "ban", "is_permanent": True, "ban_status": "removed", "unbanned_by_username": "ali",
+             "ended_at": "2099-01-01T00:00:00Z", "createdAt": "2026-12-01T10:00:00Z"},
+            {"_id": "u2", "username": "tanimsiz", "action": "ban", "is_permanent": True, "ban_status": "removed", "createdAt": "2026-12-01T10:00:00Z"}]}
+        with mock.patch("bot.kicklog._get", return_value=unban), mock.patch("bot.kicklog.time.sleep"):
+            self.assertEqual(panel.unbans({}), {"added": 1})
+            self.assertEqual(panel.unbans({}), {"added": 0})                        # ikinci çekimde aynısı yazılmaz
+        self.assertEqual((ids("unbanned"), ids("banned")), ({5, 9}, set()))
+        self.assertEqual(db.violations(1)[0]["detail"], "ali açtı")
 
     def test_ad_bots(self, llm, kick):
         for i, text in enumerate([
@@ -316,6 +329,16 @@ class Handle(unittest.TestCase):
         first = db.log_page()
         self.assertEqual((len(first), len(db.log_page(first[-1]["id"]))), (100, 50))  # sayfalı, sınır yok
         self.assertEqual(len(db.log_page(name="_")), 75)  # '_' joker değil, harfiyen aranır
+        db.log(500, "botcuk", "bot", 0, "ban", "kalıp", [])                 # reklam botları ayrı sekmede
+        db.log(501, "capraz", "panel", 0, "ban", "cross ban (reklam botu), kaynak: w", [])
+        db.log(502, "karisik", "panel", 0, "ban", "cross ban (reklam botu), kaynak: w", [])
+        db.log(503, "kufurcu", "panel", 0, "ban", "cross ban, kaynak: w", [])      # bot olmayan cross ban normalde
+        self.assertIn(503, [v["user_id"] for v in db.log_page()])
+        db.log(502, "karisik", "mod", 0, "timeout", None, [])                # normal kaydı da olan kişi normalde kalır
+        self.assertEqual([v["user_id"] for v in db.log_page(bots=True)], [502, 501, 500])
+        self.assertNotIn(500, [v["user_id"] for v in db.log_page()])
+        self.assertEqual({u["user_id"] for u in db.users(bots=True)}, {500, 501})
+        self.assertIn(502, {u["user_id"] for u in db.users()})
 
     def test_channels_isolated(self, llm, kick):
         two = copy.deepcopy(TEST_CFG)
@@ -445,11 +468,18 @@ class Handle(unittest.TestCase):
         items = {i["username"]: i for i in crossban.items()}
         self.assertEqual({n: (i["kind"], i["user_id"]) for n, i in items.items()}, {"Botcuk": ("bot", 401), "Kufurcu": ("review", 402)})  # timeout alınmaz
         self.assertEqual(items["Kufurcu"]["messages"][0]["content"], "yayıncıya küfür")
+        CFG["bots"] = {**CFG["bots"], "groups": CFG["bots"]["groups"] + [{"text": "yayıncıya küfür", "active": True}]}  # sonradan tanıtılan kalıp
+        self.assertEqual(crossban.act({"action": "reclassify"}), {"moved": 1})
+        self.assertEqual(crossban._item(items["Kufurcu"]["id"])["kind"], "bot")
+        crossban.add("z", "kufurcu", None, 1, "m2", [])                         # aynı kişi başka kanalda, mesajsız
         with mock.patch.object(crossban, "kick") as k:
             r = crossban.act({"action": "ban", "id": items["Kufurcu"]["id"]})
-        self.assertEqual((r["dry"], [c.args[0] for c in k.ban.call_args_list]), (["test"], [402]))  # yalnızca moderasyon kanalında
+        self.assertEqual((r["dry"], [c.args[0] for c in k.ban.call_args_list]), (["test"], [402]))  # yalnızca moderasyon kanalında, bir kez
+        self.assertIn("w, z kanalında", k.ban.call_args.args[1])
+        self.assertTrue(db.violations(1)[0]["detail"].startswith("cross ban (reklam botu), kaynak: w, z"))  # yeniden değerlendirmede bota geçmişti
         crossban.act({"action": "dismiss", "id": items["Botcuk"]["id"]})
-        self.assertEqual({i["username"]: i["status"] for i in crossban.items()}, {"Botcuk": "dismissed", "Kufurcu": "banned"})
+        self.assertEqual({(i["username"], i["channel"]): i["status"] for i in crossban.items()},
+                         {("Botcuk", "w"): "dismissed", ("Kufurcu", "w"): "banned", ("kufurcu", "z"): "banned"})
 
     def test_caps_off(self, llm, kick):
         CFG["caps"] = {**CFG["caps"], "enabled": False}
@@ -638,7 +668,7 @@ class Handle(unittest.TestCase):
         names = [r["name"] for r in db._q("SELECT name FROM sqlite_master WHERE type='index'")]
         self.assertTrue({"messages_user", "violations_user"} <= set(names))
         db.log(77, "botcuk", "bot", 0, "ban", "kalıp", [])
-        self.assertEqual({u["user_id"]: u["deleted"] for u in db.users()}[77], 1)  # reklam botunun mesajı da silinmişti
+        self.assertEqual({u["user_id"]: u["deleted"] for u in db.users(bots=True)}[77], 1)  # reklam botunun mesajı da silinmişti
 
     def test_save_drops_removed_channel(self, llm, kick):
         two = copy.deepcopy(TEST_CFG)
