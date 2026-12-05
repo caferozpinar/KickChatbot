@@ -19,6 +19,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   emote seçicili mesaj yazma alanı. Kullanıcı adına tıklayınca o kanaldaki olayları ve mesajları açılır. Üstteki kanal listesinde
   bir kanalı sürükleyip başka bir kanalın üstüne bırakınca sütunların sırası değişir; sıra bu tarayıcıda hatırlanır. Sağ üstteki **Otomatik kaydır** tiki kaldırılınca yeni mesaj gelse de
   sütunlar yerinde durur, eski mesajlar da kaybolmaz; tik tekrar konunca en alta iner.
+  Cevap mesajlarının üstünde cevaplanan mesaj küçük yazıyla görünür (Kayıtlar, İnceleme ve kullanıcı geçmişinde de);
+  mesajın yanındaki ↪ ile o mesaja cevap yazılır (× ya da Esc iptal eder). Mesajdaki `@ad` etiketine tıklayınca
+  etiketlenen kişinin geçmişi açılır (ör. Botrix'in karşıladığı yeni takipçi).
 
 - **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde) ve cezayı
   (standart, yalnızca sil, doğrudan timeout, doğrudan ban; kelimeye özel süreyle) ayrı seçebilirsin. Standart ceza

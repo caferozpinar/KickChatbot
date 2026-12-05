@@ -400,6 +400,27 @@ class Handle(unittest.TestCase):
             with self.assertRaises(ValueError):
                 panel.chat_action({"ch": "test", "action": "send", "text": bad})
 
+    def test_reply_messages(self, llm, kick):
+        inner = json.dumps({"id": "r2", "content": "sana diyorum", "sender": {"id": 81, "username": "Cevapci"},
+                            "metadata": {"original_sender": {"id": 80, "username": "Ilk"}, "original_message": {"id": "r1", "content": "selam"}}})
+        frame = {"push": {"channel": "chatrooms.1.v2", "pub": {"data": {"event": "App\\Events\\ChatMessageEvent", "data": inner}}}}
+        ev = moderation.from_websocket(listener.chat_message(frame), 1)
+        self.assertEqual(ev["reply_to"], {"id": "r1", "user_id": 80, "username": "Ilk", "content": "selam"})
+        moderation.handle(event("selam", uid=80, mid="r1"))
+        moderation.handle(ev)
+        feed = panel.feed({"ch": ["test"]})["messages"]
+        self.assertEqual([m["reply"] for m in feed], [None, {"id": "r1", "username": "Ilk", "content": "selam"}])
+        db.log(81, "Cevapci", "panel", 0, "delete", "", [db.message("r2"), db.message("r1")])  # kayıtlarda da görünür
+        self.assertEqual([m.get("reply") for m in json.loads(db.violations(1)[0]["evidence"])], [{"id": "r1", "username": "Ilk", "content": "selam"}, None])
+        with mock.patch.object(panel, "kick") as pk:
+            panel.chat_action({"ch": "test", "action": "send", "text": "cevap", "reply_to": "r2"})
+            pk.send.assert_called_once_with("cevap", reply_to="r2")
+            with self.assertRaisesRegex(ValueError, "Cevaplanan"):
+                panel.chat_action({"ch": "test", "action": "send", "text": "cevap", "reply_to": "yok"})
+        row = kicklog._row({"kick_message_id": "k9", "sender": {"id": 3, "username": "x"}, "content": "a", "createdAt": "2026-12-01T10:00:00Z",
+                            "reply_to": {"message_id": "k8", "sender_id": 4, "sender_username": "y", "content": "b"}})
+        self.assertEqual(json.loads(row["reply"]), {"id": "k8", "username": "y", "content": "b"})
+
     def test_cross_ban(self, llm, kick):
         three = copy.deepcopy(TEST_CFG)
         three["channels"] += [{"slug": "b", "chatroom_id": 2, "broadcaster_user_id": 2}, {"slug": "c", "chatroom_id": 3, "broadcaster_user_id": 3}]

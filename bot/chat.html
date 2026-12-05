@@ -45,6 +45,13 @@ button { cursor: pointer; }
 .u { font-weight: 700; cursor: pointer; border: 0; background: none; padding: 0; }
 .u:hover { text-decoration: underline; }
 .c img { height: 26px; vertical-align: middle; }
+.rep { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep img { height: 16px; vertical-align: middle; }
+.mention { font-weight: 600; cursor: pointer; border: 0; background: none; padding: 0; color: var(--text); }
+.mention:hover { text-decoration: underline; }
+.replying { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.replying span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replying button { border: 0; background: none; color: var(--muted); font-size: 15px; padding: 0 4px; }
 .line.del .c { color: var(--muted); text-decoration: line-through; }
 .line.del .c::after { content: " (silindi)"; font-size: 11px; display: inline-block; }
 .menu { position: fixed; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
@@ -112,6 +119,7 @@ const SVG = {
   star: "M12 3l2.6 6 6.4.6-4.8 4.3 1.4 6.3L12 17l-5.6 3.2 1.4-6.3L3 9.6 9.4 9z",
   bot: "M7 8h10v10H7zM12 4v4M9.5 12h.01M14.5 12h.01M4 12v3M20 12v3",
   cam: "M3 7h12v10H3zM15 10l6-3v10l-6-3",
+  reply: "M10 8V4L3 11l7 7v-4c5 0 8 1 11 5-1-6-4-11-11-11z",
 };
 const icon = (name, fill) => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -137,9 +145,11 @@ const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR", { hour: "2-dig
 // Kick rengi yoksa her kullanıcıya sabit bir renk.
 const color = (name, idt) => /^#[0-9a-f]{3,8}$/i.test(idt?.color || "") ? idt.color : `hsl(${[...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 65%)`;
 const emoteImg = (id, name) => h("img", { src: `https://files.kick.com/emotes/${id}/fullsize`, alt: name, title: name, loading: "lazy" });
-const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+// @etiket tıklanınca etiketlenen kişinin geçmişi açılır.
+const content = (text, ch) => text.split(/(\[emote:\d+:[^\]]*\]|@\w+)/).map(t => {
   const m = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
-  return m ? emoteImg(m[1], m[2]) : t;
+  if (m) return emoteImg(m[1], m[2]);
+  return ch && /^@\w+$/.test(t) ? h("button", { class: "mention", title: "Etiketlenen kişinin geçmişi", onclick: () => openUser(ch, null, t.slice(1)) }, t) : t;
 });
 
 // ---- rozetler: Kick'in gönderdiği rozet türleri ve seçili global rozet resimleri
@@ -230,12 +240,15 @@ function lineEl(ch, m) {
   const ban = h("button", { title: "Ban", onclick: e => menu(e.currentTarget, [
     ["Ban (bu kanal)", () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)],
     ...(crossOn(ch) ? [["Cross ban (bütün kanallar)", () => act(ch, { action: "crossban", user_id: m.user_id }, `${m.username} cross ban`)]] : [])]) }, icon("ban"));
+  const r = m.reply;
   return h("div", { class: "line" + (m.deleted ? " del" : ""), "data-id": m.id, title: clock(m.at) },
-    !watchOn(ch) && h("span", { class: "qa" },
-      h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban),
+    r && h("span", { class: "rep", title: `${r.username}: ${r.content}` }, "↪ ", h("button", { class: "mention", onclick: () => openUser(ch, null, r.username) }, "@" + r.username), ": ", content(r.content)),
+    h("span", { class: "qa" },
+      !watchOn(ch) && [h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban],
+      h("button", { title: "Cevap ver", onclick: () => cols[ch]?.reply(m) }, icon("reply"))),
     badgesEl(ch, idt),
     h("button", { class: "u", style: `color:${color(m.username, idt)}`, onclick: () => openUser(ch, m.user_id, m.username, idt) }, m.username),
-    ": ", h("span", { class: "c" }, content(m.content)));
+    ": ", h("span", { class: "c" }, content(m.content, ch)));
 }
 
 // ---- emote seçici (kanalın kendi emoteleri)
@@ -270,19 +283,28 @@ function picker(ch, onPick) {
   wrap.append(h("button", { type: "button", title: "Emote", onclick: open }, "☺"));
   return wrap;
 }
+// Gönderme kutusu; reply(m) o mesaja cevap verme moduna geçer (kutunun üstünde gösterilir, × ya da Esc iptal eder).
 function composer(ch) {
-  const input = h("input", { maxlength: 500, placeholder: `${ch} chatine yaz…`, onkeydown: e => { if (e.key === "Enter" && !e.isComposing) send(); } });
+  let to = null;
+  const bar = h("div", { class: "replying", hidden: true });
+  const reply = m => {
+    to = m;
+    bar.hidden = !m;
+    bar.replaceChildren(...(m ? [h("span", null, "↪ ", m.username, " kullanıcısına cevap: ", m.content), h("button", { title: "Cevabı iptal et", onclick: () => reply(null) }, "×")] : []));
+    if (m) input.focus();
+  };
+  const input = h("input", { maxlength: 500, placeholder: `${ch} chatine yaz…`, onkeydown: e => { if (e.key === "Enter" && !e.isComposing) send(); if (e.key === "Escape") reply(null); } });
   const send = async () => {
     const text = input.value.trim();
     if (!text) return;
     input.disabled = true;
-    if (await act(ch, { action: "send", text }, "Gönderildi")) { input.value = ""; closeEmotes(input.closest(".send")); }
+    if (await act(ch, { action: "send", text, ...(to && { reply_to: to.id }) }, to ? `${to.username} kullanıcısına cevap gönderildi` : "Gönderildi")) { input.value = ""; reply(null); closeEmotes(input.closest(".send")); }
     input.disabled = false; input.focus();
   };
-  return h("div", { class: "send" }, input,
+  return [bar, h("div", { class: "send" }, input,
     picker(ch, name => { const at = input.selectionStart ?? input.value.length, before = input.value.slice(0, at);
       input.setRangeText((before && !/\s$/.test(before) ? " " : "") + name + " ", at, input.selectionEnd ?? at, "end"); input.focus(); }),
-    h("button", { class: "go", title: "Gönder (Enter)", onclick: send }, "Gönder"));
+    h("button", { class: "go", title: "Gönder (Enter)", onclick: send }, "Gönder")), reply];
 }
 
 function column(c) {
@@ -290,7 +312,8 @@ function column(c) {
   const list = h("div", { class: "list" }, h("div", { class: "empty" }, "Mesaj bekleniyor…"));
   const more = h("button", { class: "more", hidden: true, onclick: () => { list.scrollTop = list.scrollHeight; more.hidden = true; } }, "Yeni mesajlar ↓");
   const head = h("div", { class: "head" });
-  const col = { el: h("div", { class: "col" }, head, list, more, composer(c.slug)), head, list, more, after: 0, hover: false };
+  const [bar, send, reply] = composer(c.slug);
+  const col = { el: h("div", { class: "col" }, head, list, more, bar, send), head, list, more, reply, after: 0, hover: false };
   // Fare mesajların üstündeyken kaydırma durur: tıklamak üzere olduğun mesaj yerinden kaçmasın.
   list.addEventListener("mouseenter", () => col.hover = true);
   list.addEventListener("mouseleave", () => { col.hover = false; if (auto && !more.hidden) { list.scrollTop = list.scrollHeight; more.hidden = true; } });
@@ -379,7 +402,7 @@ async function openUser(ch, id, name, idt) {
   const drawer = h("div", { class: "drawer" },
     h("div", { class: "dh" }, badgesEl(ch.toLowerCase(), idt), h("b", { style: `color:${color(name, idt)}` }, name), h("span", { class: "tag" }, ch),
       h("button", { class: "x", title: "Kapat (Esc)", onclick: () => drawer.remove() }, "×")),
-    !watchOn(ch) && h("div", { class: "da" },
+    id != null && !watchOn(ch) && h("div", { class: "da" },
       ...TIMEOUTS.slice(1, 4).map(([l, min]) => h("button", { onclick: () => act(ch, { action: "timeout", user_id: id, minutes: min }, `${name}: ${l} timeout`) }, l)),
       banBtn,
       crossOn(ch) && (() => { const b = h("button", { class: "ban", title: "Cross ban'e katılan bütün kanallarda kalıcı ban", onclick: () => sure(b, () => act(ch, { action: "crossban", user_id: id }, `${name} cross ban`), "Cross ban") }, "Cross ban"); return b; })(),

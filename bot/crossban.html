@@ -44,6 +44,7 @@ h1 { margin: 0 0 4px; font-size: 22px; }
 .msg { display: flex; gap: 12px; padding: 2px 0; }
 .msg .t { flex: none; width: 92px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .msg .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+a.mention { color: inherit; font-weight: 600; }
 .msg img { height: 20px; vertical-align: middle; }
 .msg.gone .m { color: var(--muted); text-decoration: line-through; }
 .none { color: var(--muted); font-size: 13px; font-style: italic; }
@@ -80,9 +81,12 @@ function toast(text, err) {
   setTimeout(() => t.remove(), err ? 6000 : 3000);
 }
 const full = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+const profile = name => parent.openUser ? parent.openUser(null, name) : open("/profile?name=" + encodeURIComponent(name));
+// @etiket tıklanınca etiketlenen kişinin geçmişi açılır.
+const content = text => text.split(/(\[emote:\d+:[^\]]*\]|@\w+)/).map(t => {
   const e = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
-  return e ? h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" }) : t;
+  if (e) return h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" });
+  return /^@\w+$/.test(t) ? h("a", { class: "mention", href: "#", title: "Etiketlenen kişinin geçmişi", onclick: ev => { ev.preventDefault(); profile(t.slice(1)); } }, t) : t;
 });
 // İkinci tıkta çalışır: yanlışlıkla cross ban atılmasın.
 function sure(btn, fn) {

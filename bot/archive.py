@@ -26,6 +26,8 @@ def _q(sql, *args, many=None):
             _con = sqlite3.connect(DATA / "kicklog.db", check_same_thread=False, isolation_level=None)
             _con.row_factory = sqlite3.Row
             _con.executescript(_SCHEMA)
+            if "reply" not in [c["name"] for c in _con.execute("PRAGMA table_info(messages)")]:  # eski arşiv
+                _con.execute("ALTER TABLE messages ADD COLUMN reply TEXT")
         if many is not None:
             before = _con.total_changes
             _con.executemany(sql, many)
@@ -34,9 +36,9 @@ def _q(sql, *args, many=None):
 
 
 def save_messages(rows):
-    """rows: [{id, channel, user_id, username, content, deleted, at}]. Yeni eklenen sayısı döner; silinme bilgisi sonradan gelirse işlenir."""
-    added = _q("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,?)",
-               many=[(r["id"], r["channel"].lower(), r["user_id"], r["username"], r["content"], int(r["deleted"]), r["at"]) for r in rows])
+    """rows: [{id, channel, user_id, username, content, deleted, at, reply}]. Yeni eklenen sayısı döner; silinme bilgisi sonradan gelirse işlenir."""
+    added = _q("INSERT OR IGNORE INTO messages(id, channel, user_id, username, content, deleted, at, reply) VALUES(?,?,?,?,?,?,?,?)",
+               many=[(r["id"], r["channel"].lower(), r["user_id"], r["username"], r["content"], int(r["deleted"]), r["at"], r.get("reply")) for r in rows])
     _q("UPDATE messages SET deleted=1 WHERE id=?", many=[(r["id"],) for r in rows if r["deleted"]])
     return added
 
