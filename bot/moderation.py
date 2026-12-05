@@ -61,10 +61,10 @@ def from_websocket(m, broadcaster_id):
 
 
 def reply_to(m):
-    """Cevap mesajıysa cevaplanan mesajın {id, user_id, username}'i, değilse None."""
+    """Cevap mesajıysa cevaplanan mesajın {id, user_id, username, content}'i, değilse None."""
     meta = m.get("metadata") or {}
     msg, who = meta.get("original_message") or {}, meta.get("original_sender") or {}
-    return {"id": str(msg["id"]), "user_id": who.get("id"), "username": who.get("username", "")} if msg.get("id") else None
+    return {"id": str(msg["id"]), "user_id": who.get("id"), "username": who.get("username", ""), "content": msg.get("content") or ""} if msg.get("id") else None
 
 
 def helper(ev):
@@ -238,9 +238,10 @@ def mod_event(ev):
 
 def store(ev):
     """Mesajı kaydeder (chat penceresinde hemen görünsün). False dönerse mesaj daha önce gelmiştir."""
-    s = ev["sender"]
+    s, r = ev["sender"], ev.get("reply_to")
     return db.add_message(ev["message_id"], s["user_id"], s["username"], ev["content"],
-                          rules.is_exempt(ev, CFG["exempt_badges"]), identity(s.get("identity")))
+                          rules.is_exempt(ev, CFG["exempt_badges"]), identity(s.get("identity")),
+                          r and json.dumps({k: r.get(k) or "" for k in ("id", "username", "content")}, ensure_ascii=False))
 
 
 def handle(ev, stored=False):
@@ -270,7 +271,7 @@ def handle(ev, stored=False):
         last = db.recent(2, uid)[:-1]
         if last and time.time() - last[0]["at"] > CFG["reset_seconds"]:  # uzun süre yazmayanın caps serisi baştan başlar
             db.reset(uid, "caps")
-        me = {"id": mid, "user_id": uid, "username": name, "content": text}
+        me = {"id": mid, "user_id": uid, "username": name, "content": text, "reply": ev.get("reply_to")}
         b = CFG["bots"]
         found = b["enabled"] and rules.bot_hit(text, *rules.bot_patterns(b), b["similarity_percent"])
         if found:  # reklam botu: uyarı ya da sayaç yok, doğrudan ban

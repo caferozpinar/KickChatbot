@@ -29,7 +29,7 @@ def log_page(query):
 def _imported(r):
     """Kicklog satırı -> kanal kaydı satırı (chat penceresi rengi ve rozetleri göstersin)."""
     idt = json.dumps({"color": r["color"], "badges": [{"type": t, "count": None} for t in r["badges"]], "images": []}, ensure_ascii=False)
-    return r["id"], r["user_id"], r["username"], r["content"], r["deleted"], r["at"], idt
+    return r["id"], r["user_id"], r["username"], r["content"], r["deleted"], r["at"], idt, r.get("reply")
 
 
 BACKFILL = 200  # chat açılınca kicklog'dan en çok bu kadar mesaj çekilir
@@ -94,13 +94,14 @@ def profile(body):
             finally:
                 CURRENT.reset(token)
             for m in h["messages"]:
-                mine[m["id"]] = {"id": m["id"], "channel": slug, "at": m["at"], "content": m["content"], "deleted": bool(m["deleted"]), "source": "bot"}
+                mine[m["id"]] = {"id": m["id"], "channel": slug, "at": m["at"], "content": m["content"], "deleted": bool(m["deleted"]), "source": "bot", "reply": db.reply(m)}
             out["events"] += [{"channel": slug, "at": v["at"], "kind": v["action"], "rule": v["rule"], "detail": v["detail"], "source": "bot",
                                "ids": [m["id"] for m in json.loads(v["evidence"]) if m.get("user_id") == uid]} for v in h["violations"]]
     def add(rows):
         for r in rows:
             m = mine.setdefault(r["id"], {"id": r["id"], "channel": r["channel"], "at": r["at"], "content": r["content"], "deleted": False, "source": "kicklog"})
             m["deleted"] = m["deleted"] or bool(r["deleted"])
+            m["reply"] = m.get("reply") or db.reply(r)
     bans = {}
     if first:
         add(archive.messages(name, uid))
@@ -200,7 +201,10 @@ def chat_action(body):
         text = str(body["text"]).strip()
         if not 0 < len(text) <= 500:
             raise ValueError("Mesaj boş ya da 500 karakterden uzun")
-        kick.send(text)
+        row = body.get("reply_to") and db.message(str(body["reply_to"]))
+        if body.get("reply_to") and not row:
+            raise ValueError("Cevaplanan mesaj bu kanalda yok")
+        kick.send(text, reply_to=row and row["id"])
         return {"dry": dry}
     _not_watch()
     if act == "delete":

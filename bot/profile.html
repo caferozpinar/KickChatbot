@@ -49,6 +49,8 @@ h2 { font-size: 15px; margin: 0 0 10px; }
 .msg { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); align-items: baseline; }
 .msg .t.wide { width: 92px; } .msg .t { flex: none; width: 44px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .msg .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rep { display: block; font-size: 12px; color: var(--muted); }
+a.mention { color: inherit; font-weight: 600; }
 .msg img { height: 22px; vertical-align: middle; }
 .msg.gone .m { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
 .gone-tag { color: var(--danger); font-size: 11px; margin-left: 8px; }
@@ -92,14 +94,16 @@ const span = d => d >= 1440 ? Math.round(d / 1440) + " gün" : d >= 60 ? Math.ro
 const full = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 const day = t => new Date(t * 1000).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+// @etiket tıklanınca etiketlenen kişinin geçmişi açılır.
+const content = text => text.split(/(\[emote:\d+:[^\]]*\]|@\w+)/).map(t => {
   const e = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
-  return e ? h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" }) : t;
+  if (e) return h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" });
+  return /^@\w+$/.test(t) ? h("a", { class: "mention", href: "?" + new URLSearchParams({ name: t.slice(1) }), title: "Etiketlenen kişinin geçmişi", onclick: ev => { ev.preventDefault(); load(t.slice(1)); } }, t) : t;
 });
 const short = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const msgEl = (m, withDay) => h("div", { class: "msg" + (m.deleted ? " gone" : "") },
   h("span", { class: "t" + (withDay ? " wide" : ""), title: full(m.at) }, withDay ? short(m.at) : clock(m.at)),
-  h("span", { class: "m" }, content(m.content)), m.deleted && h("span", { class: "gone-tag" }, "silindi"));
+  h("span", { class: "m" }, m.reply && h("span", { class: "rep" }, "↪ ", content("@" + m.reply.username), ": ", content(m.reply.content)), content(m.content)), m.deleted && h("span", { class: "gone-tag" }, "silindi"));
 
 const params = new URLSearchParams(location.search);
 let P = null;  // {name, data, busy, error, open: {ch, mode}, cursors: {kanal: imleç}, fetching: {kanal: true}, around: {olay: "busy"|"done"}, shown, q}

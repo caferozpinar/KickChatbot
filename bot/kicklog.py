@@ -51,8 +51,10 @@ def epoch(iso):
 
 
 def _row(r):
-    s = r["sender"]
-    return {"id": r["kick_message_id"], "user_id": s.get("id"), "username": s["username"], "content": r["content"],
+    s, rt = r["sender"], r.get("reply_to") or {}
+    return {"reply": json.dumps({"id": str(rt["message_id"]), "username": rt.get("sender_username") or "", "content": rt.get("content") or ""},
+                                ensure_ascii=False) if rt.get("message_id") else None,
+            "id": r["kick_message_id"], "user_id": s.get("id"), "username": s["username"], "content": r["content"],
             "channel": r.get("channel_slug", ""), "at": r["createdAt"], "deleted": bool(r.get("is_deleted")),
             "color": s.get("color") or "", "badges": [b.get("type") for b in s.get("badges") or []]}
 

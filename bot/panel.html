@@ -86,6 +86,8 @@ table.usertable tr.open td { background: var(--raised); }
 .act { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .act.ban { color: var(--danger); border-color: var(--danger); } .act.timeout { color: var(--warn); border-color: var(--warn); }
 .log-row .meta { color: var(--muted); font-size: 12px; }
+.rep { display: block; font-size: 12px; color: var(--muted); }
+a.mention { color: inherit; font-weight: 600; }
 .log-row .text { grid-column: 2; overflow-wrap: anywhere; padding: 6px 10px; background: var(--bg); border-radius: 6px; font-size: 13px; }
 @media (max-width: 560px) { .log-row { grid-template-columns: 1fr; } .log-row .text { grid-column: 1; } }
 .word .sum { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
@@ -928,14 +930,14 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { logQuery = search.value.trim(); logs = null; render(); } }, "Ara"))),
       logs.length ? h("div", null, h("section", { class: "card log" }, logs.map(v => {
-        const d = new Date(v.at * 1000), text = v.evidence.filter(m => m.user_id === v.user_id).map(m => m.content).join(" / ");
+        const d = new Date(v.at * 1000), own = v.evidence.filter(m => m.user_id === v.user_id);
         return h("div", { class: "log-row" },
           h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
           h("div", { class: "head" },
             h("a", { class: "name", href: "#kullanici", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(v.user_id, v.username); } }, v.username),
             h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
             h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
-          text && h("div", { class: "text" }, text));
+          own.length > 0 && h("div", { class: "text" }, own.map((m, i) => [i ? " / " : "", msgText(m)])));
       })),
         logMore && h("button", { class: "btn", onclick: () => loadLogs(logs[logs.length - 1].id) }, "Daha eski kayıtlar"))
         : h("div", { class: "empty" }, "Kayıt yok.")];
@@ -967,7 +969,7 @@ function itemCard(v) {
       h("span", { class: "who" }, v.username),
       h("span", { class: "hint" }, [v.count ? `ihlal #${v.count}` : null, ACTIONS[v.action] || v.action, v.detail].filter(Boolean).join(" · ")),
       h("span", { class: "when" }, new Date(v.at * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))),
-    h("div", { class: "msgs" }, v.evidence.map(m => h("div", { class: "msg" }, h("span", { class: "u" }, m.username), h("span", { class: "t" }, m.content),
+    h("div", { class: "msgs" }, v.evidence.map(m => h("div", { class: "msg" }, h("span", { class: "u" }, m.username), h("span", { class: "t" }, msgText(m)),
       h("button", { class: "btn small danger", onclick: () => act({ action: "delete", message_id: m.id }) }, "Mesajı sil")))),
     h("div", { class: "users" }, [...users].map(([uid, name]) => {
       const minutes = h("input", { type: "number", min: 1, max: 10080, value: 10, title: "dakika" });
@@ -1077,6 +1079,10 @@ const profFrame = h("iframe", { src: "/profile", class: "profframe", title: "Kul
 const crossFrame = h("iframe", { src: "/crossban", class: "profframe", title: "Cross ban" });
 // İçeriği kadar uzar: iç içe kaydırma kutusu olmaz, panel sayfası kayar.
 for (const f of [profFrame, crossFrame]) f.addEventListener("load", () => { const d = f.contentDocument; new ResizeObserver(() => f.style.height = d.documentElement.scrollHeight + "px").observe(d.body); });
+// Mesaj metni: @etiketler tıklanınca o kişinin geçmişi açılır; cevap mesajıysa üstünde cevaplanan mesaj.
+const mentions = text => text.split(/(@\w+)/).map(t => /^@\w+$/.test(t)
+  ? h("a", { class: "mention", href: "#kullanici", title: "Etiketlenen kişinin geçmişi", onclick: e => { e.preventDefault(); openUser(null, t.slice(1)); } }, t) : t);
+const msgText = m => [m.reply && h("span", { class: "rep" }, "↪ ", ...mentions("@" + m.reply.username), ": ", m.reply.content), ...mentions(m.content)];
 function openUser(id, name) { profFrame.src = "/profile?" + new URLSearchParams({ name }); go("profil"); }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });

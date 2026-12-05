@@ -42,6 +42,8 @@ def _con():
         con.execute("ALTER TABLE messages ADD COLUMN identity TEXT")
     if "imported" not in cols:  # kicklog'dan çekilen eski mesajlar: chat penceresinde ve model bağlamında görünmez
         con.execute("ALTER TABLE messages ADD COLUMN imported INTEGER DEFAULT 0")
+    if "reply" not in cols:  # cevap mesajıysa cevaplanan mesaj: JSON {id, username, content}
+        con.execute("ALTER TABLE messages ADD COLUMN reply TEXT")
     if "at" not in [c["name"] for c in con.execute("PRAGMA table_info(counters)")]:  # eski veritabanı
         con.execute("ALTER TABLE counters ADD COLUMN at REAL")
         con.execute("UPDATE counters SET at=?", (time.time(),))
@@ -64,21 +66,21 @@ def _q(sql, *args):
         return _con().execute(sql, args).fetchall()
 
 
-def add_message(mid, user_id, username, content, exempt, identity=None):
-    """False dönerse mesaj daha önce işlenmiştir. identity: chat penceresi için renk ve rozetler (JSON)."""
+def add_message(mid, user_id, username, content, exempt, identity=None, reply=None):
+    """False dönerse mesaj daha önce işlenmiştir. identity: chat penceresi için renk ve rozetler (JSON); reply: cevaplanan mesaj (JSON)."""
     with _lock:
-        return _con().execute("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, identity) VALUES(?,?,?,?,?,?,?)",
-                            (mid, time.time(), user_id, username, content, int(exempt), identity)).rowcount == 1
+        return _con().execute("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, identity, reply) VALUES(?,?,?,?,?,?,?,?)",
+                            (mid, time.time(), user_id, username, content, int(exempt), identity, reply)).rowcount == 1
 
 
 def import_messages(rows):
-    """Dışarıdan (kicklog) çekilen mesajlar: [(id, user_id, username, content, deleted, at, identity)]. Zaten kayıtlı olanlar
+    """Dışarıdan (kicklog) çekilen mesajlar: [(id, user_id, username, content, deleted, at, identity, reply)]. Zaten kayıtlı olanlar
     atlanır; eklenen sayısı döner. Chat penceresinin ilk yüklemesinde görünür, model bağlamına ve kural kontrollerine girmez."""
     with _lock:
         con = _con()
         before = con.total_changes
-        con.executemany("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, deleted, imported, identity) VALUES(?,?,?,?,?,0,?,1,?)",
-                        [(mid, at, uid, name, text, int(deleted), idt) for mid, uid, name, text, deleted, at, idt in rows])
+        con.executemany("INSERT OR IGNORE INTO messages(id, at, user_id, username, content, exempt, deleted, imported, identity, reply) VALUES(?,?,?,?,?,0,?,1,?,?)",
+                        [(mid, at, uid, name, text, int(deleted), idt, rep) for mid, uid, name, text, deleted, at, idt, rep in rows])
         return con.total_changes - before
 
 
@@ -93,14 +95,20 @@ def mark_deleted(mid):
 def feed(after=0, n=150):
     """Chat penceresi: 'after' sırasından sonraki mesajlar, eskiden yeniye; after 0 ise son n mesaj.
     deleted: silinme bilgisi sonradan gelebilir, son 300 mesajdan silinenlerin id'leri de döner."""
-    cols = "rowid seq, id, at, user_id, username, content, exempt, deleted, identity"
+    cols = "rowid seq, id, at, user_id, username, content, exempt, deleted, identity, reply"
     if after:  # yeni gelenler: kicklog'dan sonradan eklenen eski mesajlar yeni gibi görünmesin
         rows = _q(f"SELECT {cols} FROM messages WHERE rowid > ? AND imported=0 ORDER BY rowid DESC LIMIT ?", after, n)
     else:  # ilk yükleme: kicklog'dan eklenenlerle birlikte zamana göre son n mesaj
         rows = _q(f"SELECT {cols} FROM messages ORDER BY at DESC LIMIT ?", n)
     gone = _q("SELECT id FROM (SELECT id, deleted FROM messages ORDER BY rowid DESC LIMIT 300) WHERE deleted=1")
     top = _q("SELECT COALESCE(MAX(rowid), 0) m FROM messages")[0]["m"]  # yazdırma modu değişince dosya değişir, sıra geri gidebilir
-    return {"messages": [dict(r) for r in rows[::-1]], "deleted": [r["id"] for r in gone], "max": top}
+    return {"messages": [{**r, "reply": reply(r)} for r in map(dict, rows[::-1])], "deleted": [r["id"] for r in gone], "max": top}
+
+
+def reply(m):
+    """Mesaj satırındaki cevaplanan mesaj: {id, username, content} ya da None."""
+    r = m["reply"] if "reply" in m.keys() else None
+    return json.loads(r) if isinstance(r, str) else r
 
 
 def message(mid):
@@ -139,7 +147,7 @@ def log(user_id, username, rule, count, action, detail, evidence, status="done",
     """evidence: mesaj satırları (id, user_id, username, content). status 'open' ise inceleme kuyruğuna düşer."""
     _q("INSERT INTO violations(at,user_id,username,rule,count,action,detail,evidence,status) VALUES(?,?,?,?,?,?,?,?,?)",
        at or time.time(), user_id, username, rule, count, action, detail,
-       json.dumps([{k: m[k] for k in ("id", "user_id", "username", "content")} for m in evidence], ensure_ascii=False),
+       json.dumps([{**{k: m[k] for k in ("id", "user_id", "username", "content")}, **({"reply": r} if (r := reply(m)) else {})} for m in evidence], ensure_ascii=False),
        status)
 
 
@@ -246,7 +254,7 @@ def find_user(name):
 def history(user_id):
     """Kullanıcının tüm ihlal kayıtları (kanıt mesajlarıyla) ve mesaj geçmişi. Sayaç sıfırlansa da silinmez."""
     return {"violations": _q("SELECT * FROM violations WHERE user_id=? ORDER BY id DESC", user_id),
-            "messages": _q("SELECT id, at, content, imported, deleted FROM messages WHERE user_id=? ORDER BY at DESC", user_id)}
+            "messages": _q("SELECT id, at, content, imported, deleted, reply FROM messages WHERE user_id=? ORDER BY at DESC", user_id)}
 
 
 def violation(vid):
