@@ -92,7 +92,7 @@ function sure(btn, fn) {
   setTimeout(() => { btn.classList.remove("sure"); btn.textContent = label; }, 3000);
 }
 
-let D = null, seen = "", tab = "bot";
+let D = null, seen = "", tab = "bot", judging = false;  // judging: yeniden değerlendirme sürüyor
 try { tab = localStorage.getItem("cross.tab") || "bot"; } catch (e) {}
 const TABS = [["bot", "Reklam botları"], ["review", "İncelenecek"], ["closed", "Kapananlar"]];
 // Aynı kişinin aynı durumdaki kanal kayıtları tek satır: kanallar ve bütün mesajlar birlikte (en yeni kayıt başta gelir).
@@ -171,8 +171,10 @@ function draw() {
       : "İzleme modunda kanal yok. Kurulum'da moderatör olmadığın bir kanalı izleme moduyla ekleyince oradaki banlar buraya düşer."),
     h("div", { class: "bar" },
       h("button", { class: "btn primary", disabled: j.busy || !D.watched.length, onclick: () => act({ action: "pull" }) }, "Kicklog'dan geçmiş banları çek"),
-      h("button", { class: "btn", disabled: j.busy, title: "Açıktaki kayıtları güncel reklam botu kalıplarına göre yeniden sınıflar",
-        onclick: () => act({ action: "reclassify" }, r => toast(r.moved ? `${r.moved} kayıt reklam botlarına taşındı` : "Yeni uyan kayıt yok")) }, "Yeniden değerlendir"),
+      h("button", { class: "btn", disabled: j.busy || judging, title: "Açıktaki kayıtları güncel reklam botu kalıplarına göre yeniden sınıflar",
+        onclick: async () => { judging = true; draw();
+          try { await act({ action: "reclassify" }, r => toast(r.moved ? `${r.moved} kayıt reklam botlarına taşındı` : "Değerlendirme bitti: yeni uyan kayıt yok")); }
+          finally { judging = false; draw(); } } }, judging ? "Değerlendiriliyor…" : "Yeniden değerlendir"),
       h("span", { class: "job" + (j.error ? " err" : "") }, jobText(j))),
     h("div", { class: "tabs" }, TABS.map(([k, l]) => h("button", { class: tab === k ? "on" : "", onclick: () => {
       tab = k; try { localStorage.setItem("cross.tab", k); } catch (e) {} draw(); } }, l, h("b", null, items.filter(i => inTab(i, k)).length)))),
