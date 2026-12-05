@@ -64,11 +64,11 @@ def _person(item_id):
     return [r for r in rows if (r["status"] == "open") == (it["status"] == "open")]
 
 
-def everywhere(uid, name, why, bot=False):
+def everywhere(uid, name, why, bot=False, skip=None):
     """Cross ban'e katılan bütün moderasyon kanallarında banlar; her kanal kendi yazdırma moduna uyar, bir kanaldaki hata
-    diğerlerini durdurmaz. Orada zaten banlıysa atlanır."""
+    diğerlerini durdurmaz. Orada zaten banlıysa atlanır. skip: banın zaten atıldığı kanal."""
     out = {"done": [], "dry": [], "already": [], "failed": []}
-    for c in list(ROOT["channels"]):
+    for c in [c for c in ROOT["channels"] if c["slug"].lower() != skip]:
         def one(slug=c["slug"]):
             if not CFG["cross_ban"] or CFG["watch"]:  # izlenen kanalda ban yetkisi yok
                 return

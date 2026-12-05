@@ -115,6 +115,19 @@ def scan_history(me):
     if me["id"]:
         kick.delete(me["id"])
     kick.ban(uid, "Reklam botu (başka kanallardaki mesajları)")
+    _auto_cross(uid, hits[0][0]["username"], found)
+
+
+def _auto_cross(uid, name, found):
+    """Reklam botu banından sonra, açıksa cross ban'e katılan diğer kanallarda da banlar (arka planda)."""
+    if CFG["bots"]["auto_cross"] and CFG["cross_ban"]:
+        def run():
+            try:
+                r = crossban.everywhere(uid, name, f"{current()} kanalında reklam botu: {found}", bot=True, skip=current())
+                print(f"[otomatik cross ban] {name}: " + (", ".join(r["done"] + [s + " (yazdırma)" for s in r["dry"]]) or "yeni kanal yok"), flush=True)
+            except Exception as e:
+                print(f"[otomatik cross ban] {name}: {e}", flush=True)
+        _spawn(run)
 
 
 _scans = queue.Queue()  # tek sırayla: akın gelince kicklog'a aynı anda onlarca istek gitmesin
@@ -269,6 +282,7 @@ def handle(ev, stored=False):
             db.log(uid, name, "bot", 0, "ban", found, [me])
             print(f"[reklam botu] {name}: {text!r} -> '{found}', ban", flush=True)
             kick.ban(uid, "Reklam botu")
+            _auto_cross(uid, name, found)
             return
         if b["enabled"] and b["history_check"] and db.message_count(uid) == 1:  # kanaldaki ilk mesajı
             _scans.put((contextvars.copy_context(), me))

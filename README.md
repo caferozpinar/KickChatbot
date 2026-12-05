@@ -63,7 +63,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Duyurular:** yalnızca yayın açıkken, rastgele sırayla, ayarladığın aralıklarla chate yazılır; istediğin duyuruyu kutusunu kaldırıp kapatabilirsin.
 - **Cross ban:** reklam botu gibi her yerden atılması gerekenler için. "Cross ban'e katıl" açık olan kanallarda chat
   penceresindeki ban menüsünden ya da İnceleme'den **Cross ban** seçilince kullanıcı katılan bütün kanallarda kalıcı
-  banlanır. Normal ban, timeout ve silme yalnızca o kanalda kalır.
+  banlanır. Normal ban, timeout ve silme yalnızca o kanalda kalır. Reklam botları ayarındaki **Reklam botu banlarını otomatik cross
+  banla** açıksa, o kanalda reklam botu diye banlanan kişi katılan diğer kanallarda da hemen banlanır (kanal başına
+  açılıp kapatılır, varsayılan kapalı).
 - **Ayar aktarma:** ayarları başlık başlık seçip tek satırlık bir kod (`KB1-…`) olarak kopyala, başkasıyla paylaş.
   Modüllerin açık/kapalı durumu da paylaşılır. Eski sürümlerin JSON metni de okunur. Gelen koddan hangi
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
