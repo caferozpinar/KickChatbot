@@ -1,5 +1,5 @@
 """Kick API: OAuth girişi, token yenileme ve botun kullandığı uç noktalar."""
-import base64, copy, hashlib, http.server, json, re, secrets, threading, time, tomllib
+import base64, copy, datetime, hashlib, http.server, json, re, secrets, threading, time, tomllib
 import urllib.error, urllib.parse, urllib.request
 
 from . import CFG, CURRENT, DATA, SSL, channel, current, db, save, selected
@@ -235,6 +235,15 @@ def emote_groups():
 
 
 _badge_cache = {}  # kanal -> (zaman, rozetler)
+
+
+def user_card(name):
+    """Kişinin Kick kartı: {id, username, level (rozet yoksa None), created (hesap açılışı, epoch)}.
+    shortcut: kick.com'un resmi olmayan uç noktası; bozulursa şüpheli takip kontrolü hata yazıp atlanır."""
+    d = _http("GET", f"https://kick.com/api/v2/channels/{urllib.parse.quote(_slug())}/users/{urllib.parse.quote(name)}", agent="Mozilla/5.0")
+    level = next((b.get("metadata", {}).get("level") for b in d.get("badges_v2") or [] if b.get("name") == "level"), None)
+    created = datetime.datetime.fromisoformat(d["created_at"].replace("Z", "+00:00")).timestamp()
+    return {"id": d["id"], "username": d["username"], "level": level, "created": created}
 
 
 def subscriber_badges():

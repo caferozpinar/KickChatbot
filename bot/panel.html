@@ -193,7 +193,7 @@ const NAV = [
 // Açılıp kapatılabilen modüller: sayfa -> açık/kapalı ayarı. Kapalı modülün sekmesi menüde soluk görünür.
 const MODULES = { kelime: "blacklist.enabled", caps: "caps.enabled", spam: "spam.enabled", bot: "bots.enabled", model: "llm.enabled",
   duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled" };
-const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu", takip: "Şüpheli takip" };
 const ACTIONS = { unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
 let userQuery = "", userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
@@ -697,6 +697,10 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         h("div", { class: "grid" },
           text("bots.welcome_sender", "Karşılama mesajını atan hesap", "Ör. BotRix. Başkası aynı mesajı yazarsa dikkate alınmaz."),
           text("bots.welcome_text", "Karşılama mesajı", "Takipçinin adının geçtiği yere {kullanıcı} yaz. Ör. @{kullanıcı} Hoş geldin!")),
+        toggle("bots.follow_check", "Şüpheli takipçiyi banla", "Yeni takipçinin geçmişi taranırken (yukarıdaki ayar açık olmalı) Kick seviyesine ve hesap açılış tarihine de bakılır. Seviyesi eşikte ya da altında, hesabı eşik günden eski ve kicklog'da hiç mesajı yoksa ban atılır; yalnızca mesajı varsa ya da hesap yeniyse İnceleme'ye düşer. Bu banlar Kayıtlar'da \"Şüpheli takip\" sekmesindedir, cross ban'e gönderilmez."),
+        h("div", { class: "grid" },
+          num("bots.follow_max_level", "Şüpheli takip: en yüksek seviye", "Bu seviye ve altı şüpheli. Reklam botlarının %97'si 1-3, normal izleyicilerin neredeyse hepsi 9 ve üstü."),
+          num("bots.follow_min_days", "Şüpheli takip: en az hesap yaşı (gün)", "Bundan yeni hesabın düşük seviyesi normal; banlanmaz, yalnızca İnceleme'ye düşer.")),
         toggle("bots.network", "Reklam botu ağına katıl", "İzleme modundaki kanallarda (Genel sayfası) bu kanalın kalıplarına uyan bir mesaj görülürse ya da oranın moderatörü birinin uyan mesajını silip banlarsa, o kişi bu kanalda önceden banlanır. İzlenen kanalda banlanıp kalıba uymayanlar İnceleme'ye \"bir bak\" diye düşer."),
         toggle("bots.auto_cross", "Reklam botu banlarını otomatik cross banla", "Bu kanalda reklam botu diye banlanan kişi, cross ban'e katılan diğer moderasyon kanallarında da hemen banlanır (her kanal kendi yazdırma moduna uyar). Bu kanalın da Genel sayfasında cross ban'e katılıyor olması gerekir."),
         toggle("bots.history_check", "İlk mesajda geçmişi tara", "Kanalda ilk kez yazan kişinin başka kanallardaki son 100 mesajına kicklog.com'dan bakılır; aşağıdaki kalıplardan birine uyan varsa ban atılır ve bulunan mesajlar kanıt olarak kaydedilir. Kicklog resmi değildir, ulaşılamazsa tarama atlanır.")),
@@ -926,7 +930,8 @@ ${msgs.map(m => "- " + m).join("\n")}`;
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: logQuery,
       onkeydown: e => { if (e.key === "Enter") { logQuery = search.value.trim(); logs = null; render(); } } });
     return [...head("Kayıtlar", "Bu kanaldaki bütün işlemler, en yeniden eskiye: botun, panelin, geçici moderatörlerin ve diğer moderatörlerin silme, timeout ve banları. Kayıtlar silinmez."),
-      botTabs(logBots, k => { logBots = k; logs = null; render(); }),
+      h("div", { class: "tabs" }, [["normal", "Normal"], ["bot", "Reklam botları"], ["takip", "Şüpheli takip"]].map(([k, l]) =>
+        h("button", { class: logKind === k ? "on" : "", onclick: () => { logKind = k; logs = null; render(); } }, l))),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { logQuery = search.value.trim(); logs = null; render(); } }, "Ara"))),
       logs.length ? h("div", null, h("section", { class: "card log" }, logs.map(v => {
@@ -1033,14 +1038,14 @@ async function openPinned() {
   } catch (e) { toast("Üstte açılamadı: " + e.message, true); }
 }
 // Kayıtlar ve Kullanıcılar: reklam botu kayıtları (botun yakaladıkları, cross banlar) ayrı sekmede, normal moderasyonu boğmasın.
-let logBots = false, userBots = false;
+let logKind = "normal", userBots = false;
 const botTabs = (on, pick) => h("div", { class: "tabs" }, [[false, "Normal"], [true, "Reklam botları"]].map(([k, l]) =>
   h("button", { class: on === k ? "on" : "", onclick: () => pick(k) }, l)));
 function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
 let logs = null, logQuery = "", logMore = false;
 async function loadLogs(before) {
   try {
-    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + (logBots ? "&bots=1" : "") + (before ? "&before=" + before : ""));
+    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + "&kind=" + logKind + (before ? "&before=" + before : ""));
     logs = before ? logs.concat(page100) : page100; logMore = page100.length === 100;
     if (page === "kayit") render();
   } catch (e) { toast(e.message, true); }

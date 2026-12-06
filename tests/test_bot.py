@@ -3,6 +3,7 @@ import json
 import pathlib
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -22,7 +23,7 @@ TEST_CFG = {
             "dry_run": True, "examples": ""},
     "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
-    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "",
+    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "follow_check": False, "follow_max_level": 3, "follow_min_days": 30,
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
@@ -339,10 +340,13 @@ class Handle(unittest.TestCase):
         db.log(503, "kufurcu", "panel", 0, "ban", "cross ban, kaynak: w", [])      # bot olmayan cross ban normalde
         self.assertIn(503, [v["user_id"] for v in db.log_page()])
         db.log(502, "karisik", "mod", 0, "timeout", None, [])                # normal kaydı da olan kişi normalde kalır
-        self.assertEqual([v["user_id"] for v in db.log_page(bots=True)], [502, 501, 500])
+        self.assertEqual([v["user_id"] for v in db.log_page(kind="bot")], [502, 501, 500])
         self.assertNotIn(500, [v["user_id"] for v in db.log_page()])
         self.assertEqual({u["user_id"] for u in db.users(bots=True)}, {500, 501})
         self.assertIn(502, {u["user_id"] for u in db.users()})
+        db.log(504, "takipci", "takip", 0, "ban", "seviye 1", [])          # şüpheli takip ayrı sekmede
+        self.assertEqual([v["user_id"] for v in db.log_page(kind="takip")], [504])
+        self.assertNotIn(504, [v["user_id"] for v in db.log_page()])
 
     def test_channels_isolated(self, llm, kick):
         two = copy.deepcopy(TEST_CFG)
@@ -645,6 +649,34 @@ class Handle(unittest.TestCase):
         self.assertEqual(json.loads(db.violations(1)[0]["evidence"])[0]["content"], "[baska] deneme bonus veriyoruz")
         with self.assertRaises(ValueError):                               # şablonda {kullanıcı} yoksa kaydedilmez
             validate({**dict(CFG), **bot.ROOT, "bots": {**CFG["bots"], "welcome_text": "Hoş geldin!"}})
+
+    def test_follow_check(self, llm, kick):
+        CFG["bots"] = {**CFG["bots"], "follow_check": True, "follow_max_level": 3, "follow_min_days": 30}
+        day, me = 86400, {"id": None, "user_id": None, "username": "Takipci", "content": ""}
+        card = lambda level, days: {"id": 600, "username": "Takipci", "level": level, "created": time.time() - days * day}
+        other = [{"id": "o1", "user_id": 600, "username": "Takipci", "content": "selam", "channel": "baska"}]
+        def run(level, days, rows):
+            kick.reset_mock()
+            kick.user_card.return_value = card(level, days)
+            with mock.patch.object(moderation.kicklog, "history", return_value=rows):
+                moderation.scan_history(me)
+            return db.violations(1)[0] if db.violations(1) else None
+        v = run(1, 900, [])                                               # eski, düşük seviye, hiç mesaj yok: ban
+        kick.ban.assert_called_once_with(600, mock.ANY)
+        self.assertEqual((v["rule"], v["action"]), ("takip", "ban"))
+        self.assertIn("seviye 1 (eşik ≤3)", v["detail"])
+        v = run(2, 900, other)                                            # mesajı var: yalnızca inceleme
+        kick.ban.assert_not_called()
+        self.assertEqual((v["rule"], v["action"], v["status"]), ("takip", "inceleme", "open"))
+        run(1, 5, [])                                                     # yeni hesap: inceleme, ban yok
+        kick.ban.assert_not_called()
+        n = len(db.violations(50))
+        run(1, 5, other)                                                  # yeni ve mesajı var: temiz
+        run(10, 900, [])                                                  # seviyesi yüksek: temiz
+        kick.ban.assert_not_called()
+        self.assertEqual(len(db.violations(50)), n)
+        db.add_message("m9", 600, "Takipci", "selam", False)              # bu kanalda mesajı var: ban yerine inceleme
+        self.assertEqual(run(1, 900, [])["action"], "inceleme")
 
     def test_profile(self, llm, kick):
         db.add_message("m1", 90, "Eski", "selam", False)

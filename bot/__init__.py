@@ -43,7 +43,8 @@ DEFAULT = {
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": []},
     "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False,
-             "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": []},
+             "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": [],
+             "follow_check": False, "follow_max_level": 3, "follow_min_days": 30},  # şüpheli takip: düşük seviyeli eski hesap
     "helpers": {"enabled": True, "nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
 
@@ -59,7 +60,8 @@ SHAPE = {
     "announcements": {"enabled": True, "gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "window_minutes": 1, "warning": ""},
     "commands": {"enabled": True, "cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
-    "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}]},
+    "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}],
+             "follow_check": False, "follow_max_level": 1, "follow_min_days": 1},
     "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde

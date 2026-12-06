@@ -231,11 +231,14 @@ def violations(n, status=None):
     return _q("SELECT * FROM violations ORDER BY id DESC LIMIT ?", n)
 
 
-def log_page(before=None, name="", n=100, bots=False):
+LOG_KINDS = {"normal": f"NOT {BOT} AND rule != 'takip'", "bot": BOT, "takip": "rule = 'takip'"}
+
+
+def log_page(before=None, name="", n=100, kind="normal"):
     """Kayıtlar sayfası: en yeniden eskiye, 'before' id'sinden öncekiler; name verilirse kullanıcı adında arar.
-    bots: yalnızca reklam botu kayıtları, değilse diğerleri."""
-    return _q(f"""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' AND {BOT} = ? ORDER BY id DESC LIMIT ?""",
-              before or 2**62, _like(name), bool(bots), n)
+    kind: LOG_KINDS anahtarı (normal, reklam botu, şüpheli takip)."""
+    return _q(f"""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' AND {LOG_KINDS[kind]} ORDER BY id DESC LIMIT ?""",
+              before or 2**62, _like(name), n)
 
 
 def unbanned(name, by, at, source):
