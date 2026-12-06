@@ -23,7 +23,8 @@ def violations(query):
 
 def log_page(query):
     before = int(query["before"][0]) if query.get("before") else None
-    return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50], bots=query.get("bots") == ["1"])]
+    kind = query.get("kind", ["normal"])[0]
+    return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50], kind=kind if kind in db.LOG_KINDS else "normal")]
 
 
 def _imported(r):

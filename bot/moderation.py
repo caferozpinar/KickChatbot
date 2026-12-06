@@ -105,7 +105,10 @@ def scan_history(me):
     pats = rules.bot_patterns(b)
     hits = [(r, f) for r in rows if (f := rules.bot_hit(r["content"], *pats, b["similarity_percent"]))]
     if not hits:
-        return print(f"[geçmiş tarama] {name}: {len(rows)} mesaj, reklam yok", flush=True)
+        print(f"[geçmiş tarama] {name}: {len(rows)} mesaj, reklam yok", flush=True)
+        if not me["id"] and b["follow_check"]:
+            follow_check(name, len(rows) + (1 if db.find_user(name) else 0), rows[:10])  # bu kanaldaki mesajı da sayılır
+        return
     if not STATE["running"] or not b["enabled"]:  # tarama sürerken kanal durdurulduysa
         return
     uid, found = me["user_id"] or hits[0][0]["user_id"], hits[0][1]
@@ -116,6 +119,35 @@ def scan_history(me):
         kick.delete(me["id"])
     kick.ban(uid, "Reklam botu (başka kanallardaki mesajları)")
     _auto_cross(uid, hits[0][0]["username"], found)
+
+
+def follow_check(name, count, rows):
+    """Şüpheli takip: seviyesi eşikte ya da altında, hesabı eşik günden eski ve hiç mesajı yoksa ban; yalnızca biri tutarsa
+    (mesajı var ya da hesap yeni) İnceleme'ye. Takip bilgisi kullanılmaz: yazmak için zaten takip gerekiyor.
+    count: başka kanallardaki (kicklog) ve bu kanaldaki mesaj sayısı; rows: kanıt olarak eklenecek mesajlar."""
+    b = CFG["bots"]
+    try:
+        u = kick.user_card(name)
+    except Exception as e:
+        return print(f"[şüpheli takip] {name}: Kick kartı alınamadı: {e}", flush=True)
+    if u["level"] is None or u["level"] > b["follow_max_level"]:
+        return print(f"[şüpheli takip] {name}: seviye {u['level']}, temiz", flush=True)
+    days = int((time.time() - u["created"]) // 86400)
+    old = days >= b["follow_min_days"]
+    if not old and count:
+        return print(f"[şüpheli takip] {name}: yeni hesap ({days} gün), mesajı var, temiz", flush=True)
+    detail = (f"seviye {u['level']} (eşik ≤{b['follow_max_level']}), hesap {datetime.date.fromtimestamp(u['created'])} ({days} gün, "
+              f"eşik ≥{b['follow_min_days']}), kicklog'da {count} mesaj")
+    evidence = [{**r, "content": f"[{r['channel']}] {r['content']}"} for r in rows]
+    if old and not count:
+        if not STATE["running"]:
+            return
+        db.log(u["id"], u["username"], "takip", 0, "ban", detail, evidence)
+        print(f"[şüpheli takip] {name}: {detail}, ban", flush=True)
+        kick.ban(u["id"], "Şüpheli takip (düşük seviyeli eski hesap, hiç mesajı yok)")
+    else:
+        db.log(u["id"], u["username"], "takip", 0, "inceleme", detail, evidence, "open")
+        print(f"[şüpheli takip] {name}: {detail}, incelemeye", flush=True)
 
 
 def _auto_cross(uid, name, found):
