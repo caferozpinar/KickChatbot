@@ -48,7 +48,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   "Şüpheli takipçiyi banla" açıksa takipçinin Kick seviyesine ve hesap açılış tarihine de bakılır: seviyesi eşikte ya da
   altında (varsayılan 3), hesabı eşik günden eski (varsayılan 30) ve hiç mesajı yoksa ban; yalnızca mesajı varsa ya da
   hesap yeniyse İnceleme'ye düşer. Bu banlar Kayıtlar'da **Şüpheli takip** sekmesinde, sebebiyle (seviye, açılış tarihi,
-  mesaj sayısı) durur; cross ban'e gönderilmez.
+  mesaj sayısı) durur; cross ban'e gönderilmez. Kicklog'un mesaj araması çalışmıyorsa kimse bu sebeple banlanmaz;
+  panelin üstünde uyarı çıkar, taranacaklar sırada bekler (uygulama kapansa da) ve kicklog düzelince taranır.
   "Reklam botu ağına katıl" açıksa izlenen kanallarda kalıplara uyan ya da o kanalın moderatörünce banlanan reklam
   botları burada önceden banlanır. Banlanıp kalıba uymayanlar **Cross ban** sayfasına düşer.
 - **İzleme modu:** moderatör olmadığın kanallar için. Chat ve o kanalın moderatörlerinin işlemleri kaydedilir; bot
@@ -92,6 +93,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Reklam botları sekmesi:** Kayıtlar ve Kullanıcılar'da reklam botu kayıtları (botun yakaladıkları ve reklam botu
   diye atılan cross banlar) ayrı sekmededir; normal moderasyon takibini boğmaz. Başka sebeple atılan cross banlar
   normal sekmede kalır. Kullanıcı, bütün kayıtları reklam botuysa bot sekmesinde görünür.
+- **Kullanıcı notu:** kullanıcı geçmişinde kişiye not yazılır (ör. neden banlandı). Not bütün kanallar için tektir;
+  Kullanıcılar, Kayıtlar ve Cross ban listelerinde kişinin yanında görünür. Boş kaydedilirse silinir.
 - **Kullanıcı geçmişi:** bir kullanıcı adı yaz (ya da Kullanıcılar'da Detay'a bas): bütün kanallardaki mesajları,
   silinen mesajları ve hangi kanalda kimden ban/timeout yediği görünür. Mesaj geçmişi bulunan her kanalın altında iki
   düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili

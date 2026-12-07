@@ -1,7 +1,7 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
 import collections, contextvars, datetime, itertools, json, queue, threading, time
 
-from . import CFG, CURRENT, STATE, crossban, current, db, kick, kicklog, llm, rules, slugs
+from . import CFG, CURRENT, STATE, archive, crossban, current, db, kick, kicklog, llm, rules, slugs
 
 
 def blacklist(targeted=False):
@@ -94,14 +94,15 @@ def helper(ev):
     return True
 
 
-def scan_history(me):
+def scan_history(me):  # kicklog'a ulaşılamadıysa False
     """Kanalda ilk kez yazanın ya da yeni takipçinin başka kanallardaki mesajlarına (kicklog) bakar; reklam botu kalıbı varsa banlar,
     bulunan mesajlar kanıt olur. me: {id, user_id, username, content}; takipçide id ve user_id None (kimlik kicklog'dan alınır)."""
     name, b = me["username"], CFG["bots"]
     try:
         rows = kicklog.history(name, me["user_id"])
     except Exception as e:  # kicklog'a ulaşılamadı: kişi normal kurallarla denetlenmeye devam eder
-        return print(f"[geçmiş tarama] {name}: kicklog hatası: {e}", flush=True)
+        print(f"[geçmiş tarama] {name}: kicklog hatası: {e}", flush=True)
+        return False
     pats = rules.bot_patterns(b)
     hits = [(r, f) for r in rows if (f := rules.bot_hit(r["content"], *pats, b["similarity_percent"]))]
     if not hits:
@@ -165,13 +166,38 @@ def _auto_cross(uid, name, found):
 _scans = queue.Queue()  # tek sırayla: akın gelince kicklog'a aynı anda onlarca istek gitmesin
 
 
+def queue_scan(me):
+    """Taramayı sıraya koyar. Arşive de yazılır: kicklog bozukken uygulama kapanırsa bekleyenler kaybolmasın."""
+    archive._q("INSERT OR REPLACE INTO scans VALUES(?,?,?)", current(), me["username"].lower(), json.dumps(me, ensure_ascii=False))
+    _scans.put((contextvars.copy_context(), me))
+
+
+def resume_scans():
+    """Açılışta: önceki çalışmadan kalan taramalar yeniden sıraya girer."""
+    for r in archive._q("SELECT * FROM scans ORDER BY rowid"):
+        ctx = contextvars.copy_context()
+        ctx.run(CURRENT.set, r["channel"])
+        _scans.put((ctx, json.loads(r["me"])))
+
+
+def _scan(me):
+    """Kicklog'un araması bozuksa düzelene kadar bekler (sıradakiler de bekler); çalışır görünüp hata verirse 3 kez dener."""
+    for _ in range(3):
+        while kicklog.down():
+            time.sleep(60)
+        if current() not in slugs() or scan_history(me) is not False:  # kanal beklerken listeden kaldırılmış olabilir
+            break
+        time.sleep(60)
+
+
 def _scanner():
     while True:
         ctx, me = _scans.get()
         try:
-            ctx.run(scan_history, me)
+            ctx.run(_scan, me)
         except Exception as e:
             print(f"[geçmiş tarama] hata: {e}", flush=True)
+        archive._q("DELETE FROM scans WHERE channel=? AND name=?", ctx[CURRENT], me["username"].lower())
 
 
 threading.Thread(target=_scanner, name="gecmis-tarama", daemon=True).start()
@@ -297,7 +323,7 @@ def handle(ev, stored=False):
     if bt["enabled"] and bt["welcome_enabled"] and name.lower() == bt["welcome_sender"].lower() \
             and (follower := rules.welcome_name(text, bt["welcome_text"])):  # takip karşılaması: yeni takipçinin geçmişine bak
         print(f"[takip] {follower}: geçmişi taranacak", flush=True)
-        _scans.put((contextvars.copy_context(), {"id": None, "user_id": None, "username": follower, "content": ""}))
+        queue_scan({"id": None, "user_id": None, "username": follower, "content": ""})
         return
     if not exempt:
         last = db.recent(2, uid)[:-1]
@@ -318,7 +344,7 @@ def handle(ev, stored=False):
             _auto_cross(uid, name, found)
             return
         if b["enabled"] and b["history_check"] and db.message_count(uid) == 1:  # kanaldaki ilk mesajı
-            _scans.put((contextvars.copy_context(), me))
+            queue_scan(me)
         bl_on = CFG["blacklist"]["enabled"]
         hit = bl_on and rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
         if hit:

@@ -830,7 +830,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", null, "Durum"), h("th", { class: "n", title: "Silinen mesaj sayısı" }, "Silinen"), h("th", { class: "n" }, "Timeout"),
           h("th", { class: "n" }, "Ban"), h("th", { class: "n" }, "İhlal sayacı"), h("th", null, "Son olay"), h("th", null, ""))),
         h("tbody", null, users.flatMap(u => [h("tr", null,
-          h("td", { title: u.username }, h("b", null, u.username)), h("td", null, state(u)),
+          h("td", { title: u.username }, h("b", null, u.username), u.user_note && h("div", { class: "hint", style: "white-space:pre-wrap;overflow-wrap:anywhere" }, "Not: " + u.user_note)), h("td", null, state(u)),
           num(u.deleted), num(u.timeouts, true), num(u.bans, true), num(u.strikes),
           h("td", { class: "hint" }, when(u.last)),
           h("td", { style: "white-space:nowrap;text-align:right" },
@@ -942,6 +942,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
             h("a", { class: "name", href: "#kullanici", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(v.user_id, v.username); } }, v.username),
             h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
             h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
+          v.user_note && h("div", { class: "text" }, "Not: " + v.user_note),
           own.length > 0 && h("div", { class: "text" }, own.map((m, i) => [i ? " / " : "", msgText(m)])));
       })),
         logMore && h("button", { class: "btn", onclick: () => loadLogs(logs[logs.length - 1].id) }, "Daha eski kayıtlar"))
@@ -1012,7 +1013,9 @@ function render() {
     h("span", { class: "pill " + (status.chat ? "ok" : "bad") }, status.chat ? "Chat bağlı" : "Chat bağlı değil"),
     h("span", { class: "pill " + (status.logged_in ? "ok" : "bad") }, status.logged_in ? "Kick girişi var" : "Kick girişi yok"),
     h("span", { class: "pill " + (status.live ? "ok" : "") }, status.live == null ? "Yayın: bilinmiyor" : status.live ? "Yayın açık" : "Yayın kapalı"),
-    h("span", { class: "pill " + (JSON.parse(saved).dry_run ? "warn" : "ok") }, JSON.parse(saved).dry_run ? "Yazdırma modu" : "Gerçek mod"));
+    h("span", { class: "pill " + (JSON.parse(saved).dry_run ? "warn" : "ok") }, JSON.parse(saved).dry_run ? "Yazdırma modu" : "Gerçek mod"),
+    ...(status.kicklog_down ? [h("span", { class: "pill bad", title: "Kicklog'un kendi arızası. Bekleyenler düzelince kendiliğinden taranır." },
+      "Kicklog araması çalışmıyor" + (status.scans ? ` · ${status.scans} kişi bekliyor` : ""))] : []));
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
   document.body.classList.toggle("wide", page === "chat" || page === "profil" || page === "crossban");
   const frame = { chat: chatFrame, profil: profFrame, crossban: crossFrame }[page];
