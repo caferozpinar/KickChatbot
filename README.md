@@ -94,7 +94,11 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   diye atılan cross banlar) ayrı sekmededir; normal moderasyon takibini boğmaz. Başka sebeple atılan cross banlar
   normal sekmede kalır. Kullanıcı, bütün kayıtları reklam botuysa bot sekmesinde görünür.
 - **Kullanıcı notu:** kullanıcı geçmişinde kişiye not yazılır (ör. neden banlandı). Not bütün kanallar için tektir;
-  Kullanıcılar, Kayıtlar ve Cross ban listelerinde kişinin yanında görünür. Boş kaydedilirse silinir.
+  Kullanıcılar, Kayıtlar ve Cross ban listelerinde kişinin yanında görünür. Boş kaydedilirse silinir. Kick'teki ban
+  sebebinden ayrıdır. **Not gir** sayfası, moderasyon kanallarında banlı olup notu olmayanları listeler (reklam botu ve
+  şüpheli takip banları hariç); not yazılınca ya da ban açılınca kişi listeden çıkar.
+  Sayfa açılınca reklam botu olduğu belli olanlara (reklam kalıbı, birden çok hesabın yazdığı aynı hazır mesaj ya da hiç
+  mesajı olmayan düşük seviyeli eski hesap) "Reklam botu (otomatik)" notu yazılır; en çok 10 mesajı olanlara bakılır.
 - **Kullanıcı geçmişi:** bir kullanıcı adı yaz (ya da Kullanıcılar'da Detay'a bas): bütün kanallardaki mesajları,
   silinen mesajları ve hangi kanalda kimden ban/timeout yediği görünür. Mesaj geçmişi bulunan her kanalın altında iki
   düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili

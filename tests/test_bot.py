@@ -724,6 +724,31 @@ class Handle(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.note({"name": "a b", "note": "x"})
 
+    def test_unnoted(self, llm, kick):
+        for uid, name, rule, detail in [(1, "Elle", "mod", "Charasy attı"), (2, "Cross", "panel", "cross ban, kaynak: x"), (3, "Reklam", "bot", "bonus"),
+                                        (4, "Reklam2", "panel", "cross ban (reklam botu), kaynak: x"), (5, "Takip", "takip", ""), (6, "Acilan", "mod", "")]:
+            db.log(uid, name, rule, 0, "ban", detail, [{"id": "e", "user_id": uid, "username": name, "content": "kanıt"}])
+            db.set_status(uid, "ban")
+        db.clear_status(6)                                                 # banı açıldı
+        self.assertEqual(sorted(p["username"] for p in panel.unnoted()), ["Cross", "Elle"])
+        self.assertEqual(panel.unnoted_page()[0]["messages"], ["kanıt"])
+        greet = "Selamlar reis, bugün yayın yine ateş ediyor, başarılar"
+        for uid, name, text in [(11, "Selam1", greet), (12, "Selam2", greet), (13, "Kalip", "deneme bonus veriyoruz"), (14, "Bos1", ""), (15, "Bos26", ""), (16, "Kisa", "sa"),
+                                (17, "Emote1", "[emote:1730759:emojiCool][emote:1730759:emojiCool]"), (18, "Emote2", "[emote:1730759:emojiCool][emote:1730759:emojiCool]")]:
+            db.log(uid, name, "mod", 0, "ban", "", [])
+            db.set_status(uid, "ban")
+            if text:
+                db.import_messages([(f"u{uid}", uid, name, text, False, 1.0, None, None)])
+        with mock.patch.object(panel, "kick") as k:
+            k.user_card.side_effect = lambda n: {"level": 1 if n == "Bos1" else 26, "created": 0}
+            self.assertEqual(sorted(p["username"] for p in panel.unnoted_page()), ["Bos26", "Cross", "Elle", "Emote1", "Emote2", "Kisa"])
+        self.assertEqual({archive.notes().get(n) for n in ("selam1", "selam2", "kalip", "bos1")}, {panel.AUTO_NOTE})
+        for uid in (15, 16, 17, 18):
+            db.clear_status(uid)
+        panel.note({"name": "elle", "note": "hakaret"})
+        self.assertEqual([p["username"] for p in panel.unnoted()], ["Cross"])
+        archive._q("DELETE FROM notes")
+
     def test_profile(self, llm, kick):
         db.add_message("m1", 90, "Eski", "selam", False)
         db.mark_deleted("m1")                                              # botun gördüğü silme

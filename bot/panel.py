@@ -13,7 +13,7 @@ CHAT = Path(__file__).with_name("chat.html")
 
 def state():
     return {"config": dict(CFG), "open": db.open_count(), "notes": list(moderation.NOTES),
-            "status": {**STATE, "kicklog_down": kicklog.known_down(), "scans": archive._q("SELECT COUNT(*) c FROM scans")[0]["c"], "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "update": update.INFO, "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
+            "status": {**STATE, "unnoted": len(unnoted()), "kicklog_down": kicklog.known_down(), "scans": archive._q("SELECT COUNT(*) c FROM scans")[0]["c"], "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "update": update.INFO, "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
 
 
 def violations(query):
@@ -79,6 +79,86 @@ def note(body):
     if len(text) > 1000:
         raise ValueError("Not en çok 1000 karakter olabilir")
     archive.set_note(_name(body), text)
+
+
+def unnoted():
+    """Not gir sayfası: moderasyon kanallarında banlı olup notu olmayanlar, kişi başına bir satır, en yeni ban başta.
+    Reklam botları ve şüpheli takip banları girmez."""
+    skip = set(archive.notes()) | {r["name"] for r in archive._q("SELECT DISTINCT lower(username) name FROM cross WHERE kind='bot'")}
+    out = {}
+    for slug in slugs():
+        token = CURRENT.set(slug)
+        try:
+            rows = [] if CFG["watch"] else db.banned()
+        finally:
+            CURRENT.reset(token)
+        for r in rows:
+            name = r["username"].lower()
+            if r["auto"]:
+                skip.add(name)
+            p = out.setdefault(name, {"username": r["username"], "user_id": r["user_id"], "at": 0, "bans": [], "messages": []})
+            p["at"] = max(p["at"], r["at"])
+            p["bans"].append({"channel": slug, "at": r["at"], "rule": r["rule"], "detail": r["detail"]})
+            p["messages"] += [m["content"] for m in json.loads(r["evidence"]) if m["user_id"] == r["user_id"]]
+    return sorted((p for name, p in out.items() if name not in skip), key=lambda p: p["at"], reverse=True)
+
+
+AUTO_NOTE = "Reklam botu (otomatik)"
+_carded = set()  # Kick kartına bakılmış mesajsız kişiler: sayfa her açılışta yeniden sormasın
+
+
+def _written(name, uid, channels):
+    """Kişinin bilinen bütün mesajları: arşiv, Cross ban kaydı ve banlandığı kanallar. [(kanal, metin)], eskiden yeniye."""
+    rows = [(m["at"], m["channel"], m["content"]) for m in archive.messages(name, uid)]
+    for r in archive._q("SELECT channel, messages FROM cross WHERE lower(username)=?", name.lower()):
+        rows += [(m["at"], r["channel"], m["content"]) for m in json.loads(r["messages"])]
+    for slug in channels:
+        token = CURRENT.set(slug)
+        try:
+            rows += [(m["at"], slug, m["content"]) for m in db.history(uid)["messages"]]
+        finally:
+            CURRENT.reset(token)
+    return list(dict.fromkeys((c, text) for _, c, text in sorted(rows)))
+
+
+def _bot_card(p):
+    """Hiç mesajı olmayan kişi: Kick seviyesi ve hesap yaşı, banlandığı kanalın şüpheli takip eşiklerine uyuyor mu."""
+    if p["username"].lower() in _carded:
+        return False
+    token = CURRENT.set(p["bans"][0]["channel"])
+    try:
+        u, b = kick.user_card(p["username"]), CFG["bots"]
+    except Exception as e:  # kart alınamadı: kişi listede kalır, sonraki açılışta yeniden bakılır
+        print(f"[not gir] {p['username']}: Kick kartı alınamadı: {e}", flush=True)
+        return False
+    finally:
+        CURRENT.reset(token)
+    _carded.add(p["username"].lower())
+    return u["level"] is not None and u["level"] <= b["follow_max_level"] and time.time() - u["created"] >= b["follow_min_days"] * 86400
+
+
+def unnoted_page():
+    """Not gir sayfası açılınca: reklam botu olduğu belli olanlara not kendiliğinden yazılır, kalanlar mesajlarıyla döner.
+    En çok 10 mesajı olanlara bakılır: reklam kalıbı, listede başka hesabın da (ya da önceden reklam botu notu alanın) yazdığı
+    aynı hazır mesaj, hiç mesajı yoksa Kick kartı. Yalnızca not; kimse banlanmaz."""
+    rows, writers = unnoted(), {}
+    for p in rows:
+        p["all"] = _written(p["username"], p["user_id"], [b["channel"] for b in p["bans"]])
+    plain = lambda t: re.sub(r"\[emote:[^\]]*\]", "", t).strip()  # aynı emote'u atmak aynı mesajı yazmak değildir
+    known = [(n, {text for _, text in _written(n, None, [])}) for n, note in archive.notes().items() if note.startswith("Reklam botu")]
+    for name, texts in known + [(p["username"].lower(), {t for _, t in p["all"]}) for p in rows if len(p["all"]) <= 10]:
+        for t in texts:
+            writers.setdefault(plain(t), set()).add(name)
+    out = []
+    for p in rows:
+        every = p.pop("all")
+        texts = [t for _, t in every]
+        if len(every) <= 10 and (crossban.classify([{"content": t} for t in texts]) or any(len(t) >= 30 and len(writers[t]) > 1 for t in map(plain, texts))
+                                 or not every and not p["messages"] and _bot_card(p)):
+            archive.set_note(p["username"], AUTO_NOTE)
+            continue
+        out.append({**p, "messages": p["messages"][-5:] or [f"[{c}] {t}" for c, t in every[-5:]]})
+    return out
 
 
 def profile(body):
@@ -426,6 +506,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(400, {"error": "Geçersiz istek"})
         elif url.path == "/api/cross":
             self._json(200, {**crossban.view(), "job": crossban.JOB, "watched": [s for s, _ in crossban.watched()]})
+        elif url.path == "/api/unnoted":
+            self._json(200, unnoted_page())
         elif url.path == "/api/channels":
             self._json(200, channels_state())
         elif url.path == "/api/feed":
