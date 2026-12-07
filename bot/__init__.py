@@ -44,7 +44,7 @@ DEFAULT = {
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": []},
     "bots": {"enabled": False, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False,
              "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": [],
-             "follow_check": False, "follow_max_level": 3, "follow_min_days": 30},  # şüpheli takip: düşük seviyeli eski hesap
+             "follow_check": False, "follow_max_level": 3},  # şüpheli hesap: düşük seviyeli
     "helpers": {"enabled": True, "nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
 }
 
@@ -61,7 +61,7 @@ SHAPE = {
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "window_minutes": 1, "warning": ""},
     "commands": {"enabled": True, "cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
     "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}],
-             "follow_check": False, "follow_max_level": 1, "follow_min_days": 1},
+             "follow_check": False, "follow_max_level": 1},
     "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde
@@ -131,7 +131,7 @@ def migrate(cfg):
     cfg = {**copy.deepcopy(DEFAULT), **{k: v for k, v in cfg.items() if k != "clip"}}  # v1.0.24-25'in kaldırılan clip ayarı
     cfg["caps"] = {**DEFAULT["caps"], **cfg["caps"]}  # eski dosyada "warning" yok
     cfg["spam"] = {**DEFAULT["spam"], **cfg["spam"]}  # eski dosyada "window_minutes" yok
-    cfg["bots"] = {**DEFAULT["bots"], **cfg["bots"]}  # eski dosyada "max_messages", "history_check", "welcome_*" yok
+    cfg["bots"] = {**DEFAULT["bots"], **{k: v for k, v in cfg["bots"].items() if k != "follow_min_days"}}  # eski dosyada "max_messages", "history_check", "welcome_*" yok; follow_min_days v1.0.50-52'de vardı
     cfg["announcements"]["messages"] = [{"text": m, "active": True} if isinstance(m, str) else m  # eski sürümde düz metindi
                                         for m in cfg["announcements"]["messages"]]
     cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed", "enabled", "mod_strikes" yok

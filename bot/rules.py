@@ -131,6 +131,12 @@ def bot_hit(text, templates, groups, percent):
     return next((t for t in templates if similarity(t, text) >= percent), None)
 
 
+def canned(text):
+    """Botların hazır mesajlarını karşılaştırmak için metin: emote'suz ve en az 30 karakter, yoksa None (kısa mesajı herkes yazar)."""
+    text = _EMOTE.sub("", text).strip()
+    return text if len(text) >= 30 else None
+
+
 def welcome_name(text, template):
     """Takip karşılama mesajı şablona uyuyorsa {kullanıcı} yerindeki adı, yoksa None. Ör. şablon '@{kullanıcı} Hoş geldin!'."""
     if "{kullanıcı}" not in template:

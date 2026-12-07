@@ -122,7 +122,7 @@ def _written(name, uid, channels):
 
 
 def _bot_card(p):
-    """Hiç mesajı olmayan kişi: Kick seviyesi ve hesap yaşı, banlandığı kanalın şüpheli takip eşiklerine uyuyor mu."""
+    """Hiç mesajı olmayan banlı kişi: seviyesi banlandığı kanalın eşiğinde ya da altında ve hesabı en az 180 günlük mü."""
     if p["username"].lower() in _carded:
         return False
     token = CURRENT.set(p["bans"][0]["channel"])
@@ -134,7 +134,7 @@ def _bot_card(p):
     finally:
         CURRENT.reset(token)
     _carded.add(p["username"].lower())
-    return u["level"] is not None and u["level"] <= b["follow_max_level"] and time.time() - u["created"] >= b["follow_min_days"] * 86400
+    return u["level"] is not None and u["level"] <= b["follow_max_level"] and time.time() - u["created"] >= 180 * 86400
 
 
 def unnoted_page():
@@ -144,16 +144,15 @@ def unnoted_page():
     rows, writers = unnoted(), {}
     for p in rows:
         p["all"] = _written(p["username"], p["user_id"], [b["channel"] for b in p["bans"]])
-    plain = lambda t: re.sub(r"\[emote:[^\]]*\]", "", t).strip()  # aynı emote'u atmak aynı mesajı yazmak değildir
     known = [(n, {text for _, text in _written(n, None, [])}) for n, note in archive.notes().items() if note.startswith("Reklam botu")]
     for name, texts in known + [(p["username"].lower(), {t for _, t in p["all"]}) for p in rows if len(p["all"]) <= 10]:
-        for t in texts:
-            writers.setdefault(plain(t), set()).add(name)
+        for t in filter(None, map(rules.canned, texts)):
+            writers.setdefault(t, set()).add(name)
     out = []
     for p in rows:
         every = p.pop("all")
         texts = [t for _, t in every]
-        if len(every) <= 10 and (crossban.classify([{"content": t} for t in texts]) or any(len(t) >= 30 and len(writers[t]) > 1 for t in map(plain, texts))
+        if len(every) <= 10 and (crossban.classify([{"content": t} for t in texts]) or any(len(writers[t]) > 1 for t in filter(None, map(rules.canned, texts)))
                                  or not every and not p["messages"] and _bot_card(p)):
             archive.set_note(p["username"], AUTO_NOTE)
             continue
@@ -349,6 +348,9 @@ def action(body):
     users = {v["user_id"]: v["username"], **{m["user_id"]: m["username"] for m in evidence}}
     dry = " (yazdırma modu, uygulanmadı)" if CFG["dry_run"] else ""
     if act in ("close", "reopen"):
+        if v["rule"] == "takip":  # şüpheli hesap: kapatmak temiz demektir, sonraki kanallarda mesajı silinmez
+            archive.add_suspect(v["user_id"], v["username"], v["detail"])  # eski sürümün kaydıysa listede yoktur
+            archive.clean_suspect(v["user_id"], act == "close")
         db.annotate(v["id"], status="done" if act == "close" else "open")
         return
     if act == "teach":  # modelin öğrendiği örnek: bu kaydın mesajı kişiye yönelik miydi?

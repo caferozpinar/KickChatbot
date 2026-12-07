@@ -1,7 +1,7 @@
 """Kicklog arşivi: kicklog.com'dan bir kez yüklenen her mesaj ve ban/timeout burada kalır (bütün kanallar, tek dosya).
 Kullanıcı geçmişi önce buraya bakar; temizlik gerekirse dosya elle silinir. Kanal veritabanlarından ayrıdır:
 yazdırma modu değişse de aynı dosya kullanılır."""
-import sqlite3, threading, time
+import json, sqlite3, threading, time
 
 from . import DATA
 
@@ -16,6 +16,7 @@ _SCHEMA = """
     CREATE INDEX IF NOT EXISTS bans_name ON bans(username COLLATE NOCASE);
     CREATE TABLE IF NOT EXISTS cross(id TEXT PRIMARY KEY, username TEXT, user_id INTEGER, channel TEXT, at REAL, banned_by TEXT,
         kind TEXT, hit TEXT, messages TEXT, status TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS suspects(user_id INTEGER PRIMARY KEY, username TEXT, info TEXT, at REAL, clean INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS scans(channel TEXT, name TEXT, me TEXT, PRIMARY KEY(channel, name));
     CREATE TABLE IF NOT EXISTS notes(username TEXT PRIMARY KEY, note TEXT, at REAL);
 """
@@ -78,6 +79,28 @@ def with_notes(rows):
     """Kullanıcı satırlarına user_note ekler."""
     known = notes()
     return [{**dict(r), "user_note": known.get(r["username"].lower())} for r in rows]
+
+
+def suspect(user_id):
+    """Şüpheli hesap kaydı (bütün kanallar için tek liste) ya da None. clean: İnceleme'de temiz denmiş."""
+    rows = _q("SELECT * FROM suspects WHERE user_id=?", user_id)
+    return dict(rows[0]) if rows else None
+
+
+def add_suspect(user_id, username, info):
+    """Listede yoksa ekler. Yeni eklendiyse True."""
+    return _q("INSERT OR IGNORE INTO suspects(user_id, username, info, at) VALUES(?,?,?,?)", many=[(user_id, username, info, time.time())]) == 1
+
+
+def clean_suspect(user_id, clean):
+    _q("UPDATE suspects SET clean=? WHERE user_id=?", int(clean), user_id)
+
+
+def bot_texts():
+    """Reklam botu notu almış kişilerin yazdığı metinler (arşiv ve Cross ban kayıtları)."""
+    who = "(SELECT username FROM notes WHERE note LIKE 'Reklam botu%')"
+    return [r["content"] for r in _q(f"SELECT content FROM messages WHERE username COLLATE NOCASE IN {who}")] \
+        + [m["content"] for r in _q(f"SELECT messages FROM cross WHERE lower(username) IN {who}") for m in json.loads(r["messages"])]
 
 
 def oldest(user_id, channel):

@@ -23,7 +23,7 @@ TEST_CFG = {
             "dry_run": True, "examples": ""},
     "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
-    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "follow_check": False, "follow_max_level": 3, "follow_min_days": 30,
+    "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "follow_check": False, "follow_max_level": 3,
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
@@ -667,47 +667,56 @@ class Handle(unittest.TestCase):
         with self.assertRaises(ValueError):                               # şablonda {kullanıcı} yoksa kaydedilmez
             validate({**dict(CFG), **bot.ROOT, "bots": {**CFG["bots"], "welcome_text": "Hoş geldin!"}})
 
-    def test_follow_check(self, llm, kick):
-        CFG["bots"] = {**CFG["bots"], "follow_check": True, "follow_max_level": 3, "follow_min_days": 30}
-        day, me = 86400, {"id": None, "user_id": None, "username": "Takipci", "content": ""}
-        card = lambda level, days: {"id": 600, "username": "Takipci", "level": level, "created": time.time() - days * day}
-        other = [{"id": "o1", "user_id": 600, "username": "Takipci", "content": "selam", "channel": "baska"}]
-        def run(level, days, rows):
+    def test_suspects(self, llm, kick):
+        archive._q("DELETE FROM suspects")
+        CFG["bots"] = {**CFG["bots"], "follow_check": True, "welcome_enabled": True, "welcome_sender": "BotRix", "welcome_text": "@{kullanıcı} Hoş geldin!"}
+        card = lambda uid, level: {"id": uid, "username": f"u{uid}", "level": level, "created": 0}
+        kick.user_card.side_effect = lambda n: card(int(n[1:]), 30 if n == "u604" else 2)
+        greet = "Selamlar reis, bugün yayın yine ateş ediyor, başarılar"
+        archive.save_messages([{"id": "g1", "channel": "x", "user_id": 1, "username": "Selamci", "content": greet, "deleted": False, "at": 1.0}])
+        archive.set_note("selamci", panel.AUTO_NOTE)
+        with mock.patch.object(moderation, "_spawn", lambda fn, *a: fn(*a)), mock.patch.object(moderation, "_scans"), \
+                mock.patch.object(moderation.kicklog, "history", return_value=[]) as hist, mock.patch.object(moderation.kicklog, "stats", return_value={"permanent": 4}):
+            moderation.handle({**event("@u601 Hoş geldin!", uid=500), "sender": {"user_id": 500, "username": "BotRix", "identity": {"badges": [{"type": "moderator"}]}}})
+            kick.ban.assert_not_called()                                   # takip edince ban yok, yalnızca listeye girer
+            self.assertEqual((db.violations(1)[0]["action"], db.violations(1)[0]["status"]), ("izleme", "done"))
+            moderation.handle(event("merhaba", uid=601, mid="s1"))         # ilk mesaj: silinir, reklam değil, incelemeye
+            kick.delete.assert_called_once_with("s1")
+            v = db.violations(1)[0]
+            self.assertEqual((v["rule"], v["action"], v["status"]), ("takip", "delete", "open"))
+            self.assertIn("4 ban kaydı", v["detail"])
+            moderation.handle(event("silindi mi", uid=601, mid="s2"))      # sonraki mesajları silinmez
+            self.assertEqual(kick.delete.call_count, 1)
+            kick.ban.assert_not_called()
+            panel.action({"id": v["id"], "action": "close"})               # temiz: başka kanaldaki ilk mesajı da silinmez
+            self.assertTrue(archive.suspect(601)["clean"])
+            moderation.handle(event(greet, uid=602, mid="s3"))             # takibi görülmedi, bilinen botların hazır mesajı: ban
+            kick.delete.assert_called_with("s3")
+            kick.ban.assert_called_once_with(602, "Reklam botu")
+            hist.return_value = [{"id": "o", "user_id": 603, "username": "u603", "content": "deneme bonus veriyoruz", "channel": "baska"}]
+            moderation.handle(event("selam", uid=603, mid="s4"))           # başka kanalda reklam yazmış: ban
+            self.assertEqual(kick.ban.call_args.args[0], 603)
             kick.reset_mock()
-            kick.user_card.return_value = card(level, days)
-            with mock.patch.object(moderation.kicklog, "history", return_value=rows):
-                moderation.scan_history(me)
-            return db.violations(1)[0] if db.violations(1) else None
-        v = run(1, 900, [])                                               # eski, düşük seviye, hiç mesaj yok: ban
-        kick.ban.assert_called_once_with(600, mock.ANY)
-        self.assertEqual((v["rule"], v["action"]), ("takip", "ban"))
-        self.assertIn("seviye 1 (eşik ≤3)", v["detail"])
-        v = run(2, 900, other)                                            # mesajı var: yalnızca inceleme
-        kick.ban.assert_not_called()
-        self.assertEqual((v["rule"], v["action"], v["status"]), ("takip", "inceleme", "open"))
-        run(1, 5, [])                                                     # yeni hesap: inceleme, ban yok
-        kick.ban.assert_not_called()
-        n = len(db.violations(50))
-        run(1, 5, other)                                                  # yeni ve mesajı var: temiz
-        run(10, 900, [])                                                  # seviyesi yüksek: temiz
-        kick.ban.assert_not_called()
-        self.assertEqual(len(db.violations(50)), n)
-        db.add_message("m9", 600, "Takipci", "selam", False)              # bu kanalda mesajı var: ban yerine inceleme
-        self.assertEqual(run(1, 900, [])["action"], "inceleme")
+            moderation.handle(event("selam", uid=604, mid="s5"))           # seviyesi yüksek
+            moderation.handle(event("selam", uid=605, mid="s6", badges=["subscriber"]))  # abone
+            kick.delete.assert_not_called()
+            hist.side_effect = RuntimeError("kicklog: bozuk")
+            kick.delete.side_effect = RuntimeError("Kick: 500")            # silinemese de incelemeye düşer
+            moderation.handle(event("selam", uid=606, mid="s7"))           # geçmişe bakılamadı: ban yok, inceleme
+            kick.ban.assert_not_called()
+            self.assertIn("bakılamadı", db.violations(1)[0]["detail"])
+            self.assertIn("silinemedi", db.violations(1)[0]["detail"])
+            kick.delete.side_effect = None
+        archive._q("DELETE FROM notes")
 
     def test_kicklog_false_empty(self, llm, kick):
-        """Kicklog araması bozukken "0 sonuç" döner: takipçi mesajsız sanılıp banlanmamalı."""
-        CFG["bots"] = {**CFG["bots"], "follow_check": True, "follow_max_level": 3, "follow_min_days": 30}
-        kick.user_card.return_value = {"id": 601, "username": "Bos", "level": 1, "created": 0}
-        me = {"id": None, "user_id": None, "username": "Bos", "content": ""}
+        """Kicklog araması bozukken "0 sonuç" döner: kişinin mesajı yok sanılmamalı."""
         empty = {"success": True, "results": [], "pagination": {"hasNext": False}}
-        with mock.patch.object(moderation.kicklog, "_alive", 0.0):
-            with mock.patch("bot.kicklog._get", return_value=empty):
-                moderation.scan_history(me)
-            kick.ban.assert_not_called()
+        with mock.patch.object(kicklog, "_alive", 0.0):
+            with mock.patch("bot.kicklog._get", return_value=empty), self.assertRaises(RuntimeError):
+                kicklog.search("Bos")
             with mock.patch("bot.kicklog._get", side_effect=[empty, {**empty, "results": [{}]}]):  # kanal araması dolu: gerçekten mesajı yok
-                moderation.scan_history(me)
-            kick.ban.assert_called_once_with(601, mock.ANY)
+                self.assertEqual(kicklog.search("Bos"), ([], None))
 
     def test_user_note(self, llm, kick):
         db.log(91, "Notlu", "mod", 0, "ban", "Charasy attı", [])          # hiç yazmadan banlanmış
@@ -799,6 +808,7 @@ class Handle(unittest.TestCase):
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
         old["clip"] = {"enabled": True, "default_seconds": 30}          # v1.0.24-25'te kaydedilmiş
+        old["bots"]["follow_min_days"] = 180                            # v1.0.50-52'de kaydedilmiş
         self.assertNotIn("clip", validate(migrate(old)))
 
     def test_review_model_down(self, llm, kick):

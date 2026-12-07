@@ -45,11 +45,12 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   başka kanallardaki son 100 mesajına [kicklog.com](https://kicklog.com)'dan bakılır; kalıplara uyan varsa ban atılır ve
   bulunan mesajlar kanıt olarak kaydedilir. "Takip karşılaması" açıksa BotRix gibi bir botun yeni takipçiye yazdığı
   karşılama mesajından (`@{kullanıcı} hoş geldin!` gibi) takipçinin adı alınır ve geçmişi aynı şekilde taranır.
-  "Şüpheli takipçiyi banla" açıksa takipçinin Kick seviyesine ve hesap açılış tarihine de bakılır: seviyesi eşikte ya da
-  altında (varsayılan 3), hesabı eşik günden eski (varsayılan 30) ve hiç mesajı yoksa ban; yalnızca mesajı varsa ya da
-  hesap yeniyse İnceleme'ye düşer. Bu banlar Kayıtlar'da **Şüpheli takip** sekmesinde, sebebiyle (seviye, açılış tarihi,
-  mesaj sayısı) durur; cross ban'e gönderilmez. Kicklog'un mesaj araması çalışmıyorsa kimse bu sebeple banlanmaz;
-  panelin üstünde uyarı çıkar, taranacaklar sırada bekler (uygulama kapansa da) ve kicklog düzelince taranır.
+  "Şüpheli hesapların ilk mesajını sil ve incele" açıksa Kick seviyesi eşikte ya da altında (varsayılan 3) olan yeni
+  takipçi banlanmaz, takibe alınır (Kayıtlar, **Şüpheli takip**). Moderasyon kanallarından birine ilk mesajını yazınca
+  mesaj önce silinir, sonra bakılır: mesajı ya da başka kanallardaki mesajları reklam kalıbına uyuyorsa veya bilinen
+  reklam botlarının hazır mesajıyla aynıysa ban, değilse İnceleme. **Temiz, kapat** denen hesap listeden çıkar. Kanala
+  ilk kez yazan, rozeti olmayan düşük seviyeli hesaplara da uygulanır. Kicklog'un mesaj araması çalışmıyorsa panelin
+  üstünde uyarı çıkar, taranacak takipçiler sırada bekler (uygulama kapansa da) ve kicklog düzelince taranır.
   "Reklam botu ağına katıl" açıksa izlenen kanallarda kalıplara uyan ya da o kanalın moderatörünce banlanan reklam
   botları burada önceden banlanır. Banlanıp kalıba uymayanlar **Cross ban** sayfasına düşer.
 - **İzleme modu:** moderatör olmadığın kanallar için. Chat ve o kanalın moderatörlerinin işlemleri kaydedilir; bot

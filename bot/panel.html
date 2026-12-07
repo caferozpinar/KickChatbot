@@ -194,7 +194,7 @@ const NAV = [
 const MODULES = { kelime: "blacklist.enabled", caps: "caps.enabled", spam: "spam.enabled", bot: "bots.enabled", model: "llm.enabled",
   duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled" };
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu", takip: "Şüpheli takip" };
-const ACTIONS = { unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", sil: "model sildi", serbest: "model serbest bıraktı" };
+const ACTIONS = { unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", izleme: "takibe alındı", sil: "model sildi", serbest: "model serbest bıraktı" };
 let userQuery = "", userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
 const $ = id => document.getElementById(id);
@@ -697,10 +697,9 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         h("div", { class: "grid" },
           text("bots.welcome_sender", "Karşılama mesajını atan hesap", "Ör. BotRix. Başkası aynı mesajı yazarsa dikkate alınmaz."),
           text("bots.welcome_text", "Karşılama mesajı", "Takipçinin adının geçtiği yere {kullanıcı} yaz. Ör. @{kullanıcı} Hoş geldin!")),
-        toggle("bots.follow_check", "Şüpheli takipçiyi banla", "Yeni takipçinin geçmişi taranırken (yukarıdaki ayar açık olmalı) Kick seviyesine ve hesap açılış tarihine de bakılır. Seviyesi eşikte ya da altında, hesabı eşik günden eski ve kicklog'da hiç mesajı yoksa ban atılır; yalnızca mesajı varsa ya da hesap yeniyse İnceleme'ye düşer. Bu banlar Kayıtlar'da \"Şüpheli takip\" sekmesindedir, cross ban'e gönderilmez."),
+        toggle("bots.follow_check", "Şüpheli hesapların ilk mesajını sil ve incele", "Seviyesi eşikte ya da altında olan hesap takip edince banlanmaz, takibe alınır (Kayıtlar, \"Şüpheli takip\"). Moderatör olduğun kanallardan birine ilk mesajını yazınca mesaj önce silinir, sonra bakılır: reklamsa ban, değilse İnceleme. İnceleme'de \"Temiz, kapat\" dersen bir daha silinmez. Takibi görülmeyen ama bu kanala ilk kez yazan düşük seviyeli hesaplara da uygulanır; abone gibi rozeti olanlara uygulanmaz."),
         h("div", { class: "grid" },
-          num("bots.follow_max_level", "Şüpheli takip: en yüksek seviye", "Bu seviye ve altı şüpheli. Reklam botlarının %97'si 1-3, normal izleyicilerin neredeyse hepsi 9 ve üstü."),
-          num("bots.follow_min_days", "Şüpheli takip: en az hesap yaşı (gün)", "Bundan yeni hesabın düşük seviyesi normal; banlanmaz, yalnızca İnceleme'ye düşer.")),
+          num("bots.follow_max_level", "Şüpheli hesap: en yüksek seviye", "Bu seviye ve altı şüpheli. Reklam botlarının %97'si 1-3, normal izleyicilerin neredeyse hepsi 9 ve üstü.")),
         toggle("bots.network", "Reklam botu ağına katıl", "İzleme modundaki kanallarda (Genel sayfası) bu kanalın kalıplarına uyan bir mesaj görülürse ya da oranın moderatörü birinin uyan mesajını silip banlarsa, o kişi bu kanalda önceden banlanır. İzlenen kanalda banlanıp kalıba uymayanlar İnceleme'ye \"bir bak\" diye düşer."),
         toggle("bots.auto_cross", "Reklam botu banlarını otomatik cross banla", "Bu kanalda reklam botu diye banlanan kişi, cross ban'e katılan diğer moderasyon kanallarında da hemen banlanır (her kanal kendi yazdırma moduna uyar). Bu kanalın da Genel sayfasında cross ban'e katılıyor olması gerekir."),
         toggle("bots.history_check", "İlk mesajda geçmişi tara", "Kanalda ilk kez yazan kişinin başka kanallardaki son 100 mesajına kicklog.com'dan bakılır; aşağıdaki kalıplardan birine uyan varsa ban atılır ve bulunan mesajlar kanıt olarak kaydedilir. Kicklog resmi değildir, ulaşılamazsa tarama atlanır.")),
@@ -996,7 +995,7 @@ function itemCard(v) {
       h("button", { class: "btn small", onclick: () => teach("serbest") }, "Kişiye yönelik değil")),
     v.notes && h("div", { class: "notes" }, v.notes.trim()),
     h("div", { class: "row", style: "margin-top:12px;justify-content:flex-end" },
-      v.status === "open" ? h("button", { class: "btn primary", onclick: () => act({ action: "close" }) }, "İncelendi, kapat")
+      v.status === "open" ? h("button", { class: "btn primary", onclick: () => act({ action: "close" }) }, v.rule === "takip" ? "Temiz, kapat" : "İncelendi, kapat")
         : h("button", { class: "btn", onclick: () => act({ action: "reopen" }) }, "Yeniden aç")));
 }
 
