@@ -65,7 +65,7 @@ def view():
     o kanalda banlı olan açık kayıtlar kapanmış görünür. Yalnızca gösterim; kayıtların kendisi değişmez."""
     rows = items()
     here = banned_here(rows)
-    return {"items": [{**r, "here": None if here is None else r["username"].lower() in here} for r in rows],
+    return {"items": [{**r, "here": None if here is None else r["username"].lower() in here} for r in archive.with_notes(rows)],
             "channel": None if here is None else current()}
 
 

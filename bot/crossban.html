@@ -174,6 +174,7 @@ function itemEl(i) {
            i.kind !== "bot" && h("button", { class: "btn", title: "Kalıba uymasa da reklam botu say: Reklam botları sekmesine geçer", onclick: () => act({ action: "markbot", ids: i.ids }) }, "Reklam botu"),
            h("button", { class: "btn", onclick: () => act({ action: "dismiss", ids: i.ids }) }, "Geç")]
         : i.real !== "open" && h("button", { class: "btn", onclick: () => act({ action: "reopen", ids: i.ids }) }, "Geri al"))),
+    i.user_note && h("div", { class: "meta" }, "Not: " + i.user_note),
     h("div", { class: "msgs" }, i.messages.length
       ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, i.channels.length > 1 ? `[${m.channel}] ` : "", content(m.content))))
       : h("div", { class: "none" }, "Bu kanallarda kayıtlı mesajı bulunamadı")));

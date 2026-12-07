@@ -13,7 +13,7 @@ CHAT = Path(__file__).with_name("chat.html")
 
 def state():
     return {"config": dict(CFG), "open": db.open_count(), "notes": list(moderation.NOTES),
-            "status": {**STATE, "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "update": update.INFO, "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
+            "status": {**STATE, "kicklog_down": kicklog.known_down(), "scans": archive._q("SELECT COUNT(*) c FROM scans")[0]["c"], "logged_in": kick.logged_in(), "has_app": kick.has_app(), "autostart": autostart.enabled(), "update": update.INFO, "redirect": kick.REDIRECT, "scopes": kick.SCOPES}}
 
 
 def violations(query):
@@ -24,7 +24,8 @@ def violations(query):
 def log_page(query):
     before = int(query["before"][0]) if query.get("before") else None
     kind = query.get("kind", ["normal"])[0]
-    return [{**dict(v), "evidence": json.loads(v["evidence"])} for v in db.log_page(before, query.get("q", [""])[0][:50], kind=kind if kind in db.LOG_KINDS else "normal")]
+    rows = db.log_page(before, query.get("q", [""])[0][:50], kind=kind if kind in db.LOG_KINDS else "normal")
+    return [{**v, "evidence": json.loads(v["evidence"])} for v in archive.with_notes(rows)]
 
 
 def _imported(r):
@@ -65,14 +66,27 @@ def _ban(b):
             "by": b["banned_by"], "status": b["status"], "unbanned_by": b["unbanned_by"], "reason": b["reason"], "source": "kicklog"}
 
 
+def _name(body):
+    name = str(body["name"]).strip().lstrip("@")
+    if not re.fullmatch(r"[\w.-]{1,50}", name):
+        raise ValueError("Geçerli bir kullanıcı adı yaz")
+    return name
+
+
+def note(body):
+    """Kullanıcı notu (ör. neden banlandı): bütün kanallar için tek not, boş gelirse silinir."""
+    text = str(body["note"]).strip()
+    if len(text) > 1000:
+        raise ValueError("Not en çok 1000 karakter olabilir")
+    archive.set_note(_name(body), text)
+
+
 def profile(body):
     """Kullanıcı profili: bütün kanallardaki mesajları (silinenler işaretli) ve ban/timeout'ları.
     Kaynaklar: botun kendi kanallarındaki kayıtları, kicklog arşivi (daha önce yüklenenler) ve kicklog.com. Kicklog'dan gelen
     her şey arşive yazılır. channel: yalnızca o kanalın mesajları; cursor: daha eskileri; before: o andan hemen önceki mesajlar;
     local: kicklog'a gitmeden yalnızca botun kayıtları ve arşiv (sayfa hemen açılsın, kicklog ikinci istekle gelir)."""
-    name = str(body["name"]).strip().lstrip("@")
-    if not re.fullmatch(r"[\w.-]{1,50}", name):
-        raise ValueError("Geçerli bir kullanıcı adı yaz")
+    name = _name(body)
     cursor, only, before = body.get("cursor"), str(body.get("channel") or "").lower(), body.get("before")
     if only and not re.fullmatch(r"[\w-]{1,50}", only):
         raise ValueError("Geçersiz kanal")
@@ -80,14 +94,14 @@ def profile(body):
         raise ValueError("Geçersiz imleç")
     if before is not None and not (isinstance(before, (int, float)) and only):
         raise ValueError("Geçersiz zaman")
-    out, mine = {"name": name, "messages": [], "events": [], "cursor": None, "stats": None, "errors": [], "channels": slugs()}, {}
+    out, mine = {"name": name, "messages": [], "events": [], "cursor": None, "stats": None, "errors": [], "channels": slugs(), "note": archive.notes().get(name.lower(), "")}, {}
     uid = body.get("user_id") if isinstance(body.get("user_id"), int) else None
     first = not cursor and not only
     if first:
         for slug in slugs():
             token = CURRENT.set(slug)
             try:
-                u = db.find_user(name)
+                u = db.known_user(name)  # hiç yazmadan banlananın kaydı da görünsün
                 if not u:
                     continue
                 uid, out["name"] = u["user_id"], u["username"]
@@ -127,14 +141,17 @@ def profile(body):
                 if only and nxt and rows and not new and uid and (oldest := archive.oldest(uid, only)):
                     nxt = {"cursorTs": min(nxt["cursorTs"], int(oldest * 1000))}  # bu kısım zaten arşivde: arşivin gerisinden devam
                 out["cursor"] = nxt
-            if first:
+        except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kayıtları ve arşiv gösterilir
+            out["errors"].append("Mesajlar alınamadı: " + (str(e) if str(e).startswith("kicklog") else f"kicklog: {e}"))
+        if first:  # mesaj araması bozukken de ban listesi çalışabiliyor
+            try:
                 time.sleep(1)
                 fresh = [_ban(b) for b in kicklog.bans(name)]
                 archive.save_bans(name, fresh)
                 bans.update({b["id"]: b for b in fresh})
                 out["stats"] = kicklog.stats(name)
-        except (RuntimeError, OSError, ValueError, KeyError) as e:  # kicklog'a ulaşılamasa da botun kayıtları ve arşiv gösterilir
-            out["errors"].append(str(e) if str(e).startswith("kicklog") else f"kicklog: {e}")
+            except (RuntimeError, OSError, ValueError, KeyError) as e:
+                out["errors"].append("Banlar alınamadı: " + (str(e) if str(e).startswith("kicklog") else f"kicklog: {e}"))
     out["user_id"] = uid
     out["events"] += bans.values()
     out["messages"] = sorted(mine.values(), key=lambda m: m["at"], reverse=True)
@@ -355,7 +372,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -393,7 +410,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif url.path == "/api/users":
             q = urllib.parse.parse_qs(url.query)
             kinds = [k for k in q.get("f", [""])[0].split(",") if k.lstrip("-") in db.USER_FILTERS and k.lstrip("-")]
-            self._json(200, [dict(u) for u in db.users(q.get("q", [""])[0][:50], kinds, q.get("bots") == ["1"])])
+            self._json(200, archive.with_notes(db.users(q.get("q", [""])[0][:50], kinds, q.get("bots") == ["1"])))
         elif url.path in ("/api/emotes", "/api/badges"):
             try:
                 q = urllib.parse.parse_qs(url.query)

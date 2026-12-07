@@ -244,7 +244,7 @@ def log_page(before=None, name="", n=100, kind="normal"):
 def unbanned(name, by, at, source):
     """Kanalda banı açılan kullanıcıyı kaydeder (aynı an ikinci kez yazılmaz); son bandan sonra açıldıysa durumu temizlenir.
     Kullanıcı bu kanalda tanınmıyorsa (mesajı ya da kaydı yoksa) False."""
-    u = find_user(name) or next((dict(r) for r in _q("SELECT user_id, username FROM violations WHERE username=? COLLATE NOCASE LIMIT 1", name)), None)
+    u = known_user(name)
     if not u or _q("SELECT 1 FROM violations WHERE user_id=? AND action='unban' AND at=?", u["user_id"], at):
         return False
     log(u["user_id"], u["username"], source, 0, "unban", f"{by} açtı" if by else "", [], at=at)
@@ -257,6 +257,11 @@ def find_user(name):
     """Bu kanalda bu adla yazmış kullanıcının kimliği ve adı; yoksa None."""
     rows = _q("SELECT user_id, username FROM messages WHERE username=? COLLATE NOCASE ORDER BY rowid DESC LIMIT 1", name)
     return dict(rows[0]) if rows else None
+
+
+def known_user(name):
+    """find_user gibi; mesajı yoksa kayıtlarda (ör. hiç yazmadan banlanmış) aranır."""
+    return find_user(name) or next((dict(r) for r in _q("SELECT user_id, username FROM violations WHERE username=? COLLATE NOCASE ORDER BY id DESC LIMIT 1", name)), None)
 
 
 def history(user_id):

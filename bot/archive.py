@@ -1,7 +1,7 @@
 """Kicklog arşivi: kicklog.com'dan bir kez yüklenen her mesaj ve ban/timeout burada kalır (bütün kanallar, tek dosya).
 Kullanıcı geçmişi önce buraya bakar; temizlik gerekirse dosya elle silinir. Kanal veritabanlarından ayrıdır:
 yazdırma modu değişse de aynı dosya kullanılır."""
-import sqlite3, threading
+import sqlite3, threading, time
 
 from . import DATA
 
@@ -16,6 +16,8 @@ _SCHEMA = """
     CREATE INDEX IF NOT EXISTS bans_name ON bans(username COLLATE NOCASE);
     CREATE TABLE IF NOT EXISTS cross(id TEXT PRIMARY KEY, username TEXT, user_id INTEGER, channel TEXT, at REAL, banned_by TEXT,
         kind TEXT, hit TEXT, messages TEXT, status TEXT, note TEXT);
+    CREATE TABLE IF NOT EXISTS scans(channel TEXT, name TEXT, me TEXT, PRIMARY KEY(channel, name));
+    CREATE TABLE IF NOT EXISTS notes(username TEXT PRIMARY KEY, note TEXT, at REAL);
 """
 
 
@@ -56,6 +58,26 @@ def messages(name, user_id=None):
 
 def bans(name):
     return [dict(r) for r in _q("SELECT * FROM bans WHERE username=? COLLATE NOCASE", name)]
+
+
+def notes():
+    """Kullanıcı notları: ad (küçük harf) -> not. Bütün kanallar için tek not.
+    shortcut: ada bağlı (mesajı olmayanın Kick numarası bilinmiyor), kişi adını değiştirirse not eski adda kalır."""
+    return {r["username"]: r["note"] for r in _q("SELECT username, note FROM notes")}
+
+
+def set_note(name, note):
+    """Boş not silinir."""
+    if note:
+        _q("INSERT OR REPLACE INTO notes VALUES(?,?,?)", name.lower(), note, time.time())
+    else:
+        _q("DELETE FROM notes WHERE username=?", name.lower())
+
+
+def with_notes(rows):
+    """Kullanıcı satırlarına user_note ekler."""
+    known = notes()
+    return [{**dict(r), "user_note": known.get(r["username"].lower())} for r in rows]
 
 
 def oldest(user_id, channel):

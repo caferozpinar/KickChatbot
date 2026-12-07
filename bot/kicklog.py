@@ -23,6 +23,47 @@ def _get(path, params=None):
     return data
 
 
+_health = [0.0, False]  # [son bakılan an, arama bozuk mu]
+
+
+def down():
+    """Kicklog'un kendi durum sayfasına göre mesaj araması bozuk mu (siteye ulaşılamıyorsa da True). Yarım dakikada bir bakılır.
+    Durum sayfası kalkar ya da değişirse False: aramalar eskisi gibi denenir."""
+    if time.time() - _health[0] > 30:
+        req = urllib.request.Request(SITE + "/health", headers={"User-Agent": "kick-bot"})
+        try:
+            try:
+                with urllib.request.urlopen(req, timeout=10, context=SSL) as r:
+                    body = r.read()
+            except urllib.error.HTTPError as e:  # arıza varken 503 ile aynı JSON geliyor
+                body = e.read()
+            bad = json.loads(body)["checks"]["storage:elasticsearch"]["status"] == "fail"
+        except OSError:
+            bad = True
+        except (ValueError, KeyError, TypeError):
+            bad = False
+        _health[:] = [time.time(), bad]
+    return _health[1]
+
+
+def known_down():
+    """Panel için, istek atmadan: son iki dakikada bakıldıysa ve arama bozuksa True."""
+    return _health[1] and time.time() - _health[0] < 120
+
+
+_alive = 0.0  # aramanın çalıştığı son doğrulanan an
+
+
+def _check_empty():
+    """Kicklog'un araması bozulunca hata yerine "başarılı, 0 sonuç" dönüyor; buna inanılırsa mesajı olan takipçi banlanır.
+    Boş cevapta kanalın kendi mesajları da sorulur: onlar da boşsa arama bozuktur. Doğrulama bir dakika geçerlidir."""
+    global _alive
+    if time.time() - _alive > 60:
+        if not _get("/search/api", _params(channel=current()))["results"]:
+            raise RuntimeError("kicklog: mesaj araması şu an çalışmıyor")
+        _alive = time.time()
+
+
 def _params(**extra):
     # Site bitiş tarihini UTC'ye göre en çok yarın kabul ediyor; yerel tarih gece yarısından sonra bir gün ileri olur.
     end = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=1)
@@ -70,11 +111,15 @@ def channel(slug, cursor=None):
 def search(username, user_id=None, cursor=None, pages=2, channel=None):
     """Kullanıcının bütün kanallardaki mesajları, en yeni başta: ([{id, user_id, username, content, channel, at, deleted, deleted_at}], sonraki imleç ya da None).
     user_id bilinmiyorsa ada göre eşlenir."""
+    if down():
+        raise RuntimeError("kicklog: mesaj araması şu an çalışmıyor")
     params, out = _params(username=username, **({"channel": channel} if channel else {}), **(cursor or {})), []
     for page in range(pages):
         if page:
             time.sleep(1)
         data = _get("/search/api", params)
+        if not data["results"]:
+            _check_empty()
         out += [_row(r) for r in data["results"] if _same(r["sender"], username, user_id)]
         if not _next(data, params):
             return out, None

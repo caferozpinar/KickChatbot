@@ -203,6 +203,23 @@ class Handle(unittest.TestCase):
     def setUp(self):
         use_test_config(self)
         db.init(":memory:")
+        p = mock.patch.object(kicklog, "down", return_value=False)        # testler kicklog'un durum sayfasına gitmesin
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_scan_waits_for_kicklog(self, llm, kick):
+        archive._q("DELETE FROM scans")
+        me = {"id": None, "user_id": None, "username": "Bekleyen", "content": ""}
+        with mock.patch.object(moderation, "_scans") as q:
+            moderation.queue_scan(me)
+            moderation.resume_scans()                                      # uygulama yeniden açıldı: sırada
+            (ctx, again), = q.put.call_args.args
+        self.assertEqual((ctx[CURRENT], again), ("test", me))
+        kicklog.down.side_effect = [True, True, False, False]
+        with mock.patch.object(moderation.kicklog, "history", side_effect=[RuntimeError("kicklog: x"), []]) as hist, mock.patch("bot.moderation.time.sleep") as sleep:
+            ctx.run(moderation._scan, again)
+        self.assertEqual((hist.call_count, sleep.call_count), (2, 3))      # bozukken 2 bekleme, hatadan sonra 1; kişi atlanmadı
+        archive._q("DELETE FROM scans")
 
     def test_blacklist_escalation(self, llm, kick):
         for _ in range(4):
@@ -677,6 +694,35 @@ class Handle(unittest.TestCase):
         self.assertEqual(len(db.violations(50)), n)
         db.add_message("m9", 600, "Takipci", "selam", False)              # bu kanalda mesajı var: ban yerine inceleme
         self.assertEqual(run(1, 900, [])["action"], "inceleme")
+
+    def test_kicklog_false_empty(self, llm, kick):
+        """Kicklog araması bozukken "0 sonuç" döner: takipçi mesajsız sanılıp banlanmamalı."""
+        CFG["bots"] = {**CFG["bots"], "follow_check": True, "follow_max_level": 3, "follow_min_days": 30}
+        kick.user_card.return_value = {"id": 601, "username": "Bos", "level": 1, "created": 0}
+        me = {"id": None, "user_id": None, "username": "Bos", "content": ""}
+        empty = {"success": True, "results": [], "pagination": {"hasNext": False}}
+        with mock.patch.object(moderation.kicklog, "_alive", 0.0):
+            with mock.patch("bot.kicklog._get", return_value=empty):
+                moderation.scan_history(me)
+            kick.ban.assert_not_called()
+            with mock.patch("bot.kicklog._get", side_effect=[empty, {**empty, "results": [{}]}]):  # kanal araması dolu: gerçekten mesajı yok
+                moderation.scan_history(me)
+            kick.ban.assert_called_once_with(601, mock.ANY)
+
+    def test_user_note(self, llm, kick):
+        db.log(91, "Notlu", "mod", 0, "ban", "Charasy attı", [])          # hiç yazmadan banlanmış
+        panel.note({"name": "@Notlu", "note": " hakaret "})
+        with mock.patch("bot.kicklog.search", side_effect=RuntimeError("kicklog: bozuk")), mock.patch("bot.kicklog.stats", return_value={}), \
+                mock.patch("bot.kicklog.bans", return_value=[{"_id": "n1", "channel_slug": "c", "permanent": True, "createdAt": "2026-11-01T00:00:00Z"}]), \
+                mock.patch("bot.panel.time.sleep"):
+            out = panel.profile({"name": "notlu"})
+        self.assertEqual((out["note"], out["user_id"]), ("hakaret", 91))
+        self.assertEqual([(e["source"], e["kind"]) for e in out["events"]], [("bot", "ban"), ("kicklog", "ban")])  # arama bozukken de banlar gelir
+        self.assertEqual(panel.log_page({"q": ["Notlu"]})[0]["user_note"], "hakaret")
+        panel.note({"name": "notlu", "note": ""})
+        self.assertIsNone(panel.log_page({"q": ["Notlu"]})[0]["user_note"])
+        with self.assertRaises(ValueError):
+            panel.note({"name": "a b", "note": "x"})
 
     def test_profile(self, llm, kick):
         db.add_message("m1", 90, "Eski", "selam", False)

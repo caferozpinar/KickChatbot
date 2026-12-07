@@ -29,6 +29,9 @@ input[type=text]:focus { border-color: var(--accent); }
 .facts b { color: var(--text); font-size: 16px; margin-right: 5px; } .facts .bad b { color: var(--danger); } .facts .warn b { color: var(--warn); }
 h2 { font-size: 15px; margin: 0 0 10px; }
 .note { color: var(--warn); font-size: 13px; margin-bottom: 12px; }
+.usernote { display: flex; gap: 8px; align-items: flex-start; max-width: 620px; margin: 0 0 22px; }
+.usernote textarea { flex: 1; min-height: 60px; resize: vertical; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; outline: none; }
+.usernote textarea:focus { border-color: var(--accent); }
 .empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
 .chs { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .ch { border-top: 1px solid var(--line); }
@@ -119,7 +122,7 @@ async function load(name) {
   try {
     const d = await api("/api/profile", { name, local: true });
     if (P !== p) return;
-    if (d.messages.length || d.events.length) { p.data = d; p.syncing = true; draw(); }
+    if (d.messages.length || d.events.length || d.note) { p.data = d; p.syncing = true; draw(); }
   } catch (e) {}
   try {
     const d = await api("/api/profile", { name });
@@ -192,6 +195,18 @@ function channels() {
   return Object.values(out).sort((a, b) => b.last - a.last);
 }
 
+// Kullanıcı notu: kişi başına bir kez kurulur; kicklog cevabı gelip sayfa yeniden çizilince yazılan kaybolmaz.
+function noteEl() {
+  const name = P.name, text = h("textarea", { maxlength: 1000, "aria-label": "Kullanıcı notu", placeholder: "Not (ör. neden banlandı). Bütün kanallar için tek not.", value: P.data.note });
+  const btn = h("button", { class: "btn", onclick: async () => {
+    btn.disabled = true;
+    try { await api("/api/note", { name, note: text.value }); btn.textContent = "Kaydedildi"; } catch (e) { btn.textContent = e.message; }
+    btn.disabled = false;
+  } }, "Notu kaydet");
+  text.addEventListener("input", () => btn.textContent = "Notu kaydet");
+  return h("div", { class: "usernote" }, text, btn);
+}
+
 function draw() {
   const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adı (ör. charasy)", value: P?.name || "",
     onkeydown: e => e.key === "Enter" && load(search.value) });
@@ -200,7 +215,9 @@ function draw() {
     P ? h("div", { class: "empty" }, P.error || `${P.name}: kicklog.com ve botun kayıtları taranıyor, birkaç saniye sürer…`)
       : h("p", { class: "hint" }, "Kullanıcının bütün kanallardaki mesajları, silinen mesajları, ban ve timeout'ları. Botun kendi kayıtları ile kicklog.com birlikte taranır."));
   const d = P.data, st = d.stats || {}, list = channels(), deleted = d.messages.filter(m => m.deleted).length;
-  $("root").replaceChildren(top,
+  const focus = document.activeElement;
+  P.noteEl ??= noteEl();
+  $("root").replaceChildren(h("div", null, top,
     h("div", { class: "who" }, h("h1", null, d.name),
       h("a", { href: "https://kick.com/" + d.name.toLowerCase(), target: "_blank", rel: "noopener" }, "Kick profili"),
       h("a", { href: "https://kicklog.com/user/" + d.name.toLowerCase(), target: "_blank", rel: "noopener" }, "kicklog.com")),
@@ -211,10 +228,12 @@ function draw() {
       h("span", { class: st.timeouts ? "warn" : "" }, h("b", null, st.timeouts ?? "?"), "timeout"),
       h("span", { class: st.permanent ? "bad" : "" }, h("b", null, st.permanent ?? "?"), "ban"),
       st.active_now ? h("span", { class: "bad" }, h("b", null, st.active_now), "kanalda şu an cezalı") : null),
+    P.noteEl,
     P.syncing && h("div", { class: "hint" }, "Kayıtlı olanlar gösteriliyor, kicklog.com'dan yenileri getiriliyor…"),
-    d.errors.map(e => h("div", { class: "note" }, e + ". Yalnızca botun kendi kayıtları gösteriliyor.")),
+    d.errors.map(e => h("div", { class: "note" }, e + ". Bottaki kayıtlar ve arşiv gösteriliyor, eksik olabilir.")),
     h("h2", null, "Mesaj geçmişi bulunan kanallar"),
-    list.length ? h("div", { class: "chs" }, list.map(chEl)) : h("div", { class: "empty" }, "Bu kullanıcının hiçbir kanalda mesajı ya da cezası görünmüyor."));
+    list.length ? h("div", { class: "chs" }, list.map(chEl)) : h("div", { class: "empty" }, "Bu kullanıcının hiçbir kanalda mesajı ya da cezası görünmüyor.")));
+  if (P.noteEl.contains(focus)) focus.focus();
 }
 // Yalnızca bir kanalın satırını yeniden çizer: sayfa yerinden oynamaz.
 function redraw(ch) {
@@ -268,9 +287,9 @@ function messagesView(c) {
       rows.push(msgEl(m));
     }
     const left = all.length - P.shown;
-    box.replaceChildren(...rows,
+    box.replaceChildren(h("div", null, rows,
       !rows.length && h("div", { class: "empty" }, P.fetching[c.name] ? "kicklog.com'dan getiriliyor…" : q ? "Aramaya uyan mesaj yok." : "Bu kanalda yüklenmiş mesajı yok."),
-      moreBar(c, left > 0 && h("button", { class: "btn", onclick: () => { P.shown += 300; paint(); } }, `${left} mesaj daha göster`)));
+      moreBar(c, left > 0 && h("button", { class: "btn", onclick: () => { P.shown += 300; paint(); } }, `${left} mesaj daha göster`))));
   };
   paint();
   return [h("div", { class: "tools" }, h("input", { type: "text", placeholder: "Bu kanaldaki mesajlarda ara", value: P.q,
