@@ -73,7 +73,7 @@ a.mention { color: inherit; font-weight: 600; }
 // Kullanıcı geçmişi: bir kullanıcının bütün kanallardaki mesajları ve moderasyon geçmişi (botun kayıtları + kicklog.com).
 // Panelde ve chat penceresinde aynı sayfa açılır. Kendi kendine yenilenmez; yalnızca tıklanan kısım yeniden çizilir.
 const ACTIONS = { delete: "Mesajı silindi", timeout: "Timeout", ban: "Ban" };
-const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu" };
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu", takip: "Şüpheli hesap" };
 const BAN_STATE = { active: "sürüyor", removed: "kaldırıldı", expired: "süresi doldu" };
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {

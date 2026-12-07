@@ -88,6 +88,11 @@ def message_count(user_id):
     return _q("SELECT COUNT(*) c FROM messages WHERE user_id=?", user_id)[0]["c"]
 
 
+def is_first(user_id, mid):
+    """Mesaj, kullanıcının bu kanaldaki ilk mesajı mı (art arda yazılanlar sırada beklerken de doğru)."""
+    return _q("SELECT id FROM messages WHERE user_id=? ORDER BY at, rowid LIMIT 1", user_id)[0]["id"] == mid
+
+
 def mark_deleted(mid):
     _q("UPDATE messages SET deleted=1 WHERE id=?", mid)
 

@@ -107,8 +107,6 @@ def scan_history(me):  # kicklog'a ulaşılamadıysa False
     hits = [(r, f) for r in rows if (f := rules.bot_hit(r["content"], *pats, b["similarity_percent"]))]
     if not hits:
         print(f"[geçmiş tarama] {name}: {len(rows)} mesaj, reklam yok", flush=True)
-        if not me["id"] and b["follow_check"]:
-            follow_check(name, len(rows) + (1 if db.find_user(name) else 0), rows[:10])  # bu kanaldaki mesajı da sayılır
         return
     if not STATE["running"] or not b["enabled"]:  # tarama sürerken kanal durdurulduysa
         return
@@ -122,33 +120,85 @@ def scan_history(me):  # kicklog'a ulaşılamadıysa False
     _auto_cross(uid, hits[0][0]["username"], found)
 
 
-def follow_check(name, count, rows):
-    """Şüpheli takip: seviyesi eşikte ya da altında, hesabı eşik günden eski ve hiç mesajı yoksa ban; yalnızca biri tutarsa
-    (mesajı var ya da hesap yeni) İnceleme'ye. Takip bilgisi kullanılmaz: yazmak için zaten takip gerekiyor.
-    count: başka kanallardaki (kicklog) ve bu kanaldaki mesaj sayısı; rows: kanıt olarak eklenecek mesajlar."""
-    b = CFG["bots"]
+_cards, _logs = threading.Lock(), threading.Lock()  # akında Kick'e ve kicklog'a tek tek sorulur; kicklog beklerken silmeler gecikmesin diye ayrı
+
+
+def _suspicious(name):
+    """Kick kartına göre seviyesi eşikte ya da altındaysa (kimlik, ad, bilgi), değilse None."""
     try:
-        u = kick.user_card(name)
+        with _cards:
+            u = kick.user_card(name)
     except Exception as e:
-        return print(f"[şüpheli takip] {name}: Kick kartı alınamadı: {e}", flush=True)
-    if u["level"] is None or u["level"] > b["follow_max_level"]:
-        return print(f"[şüpheli takip] {name}: seviye {u['level']}, temiz", flush=True)
-    days = int((time.time() - u["created"]) // 86400)
-    old = days >= b["follow_min_days"]
-    if not old and count:
-        return print(f"[şüpheli takip] {name}: yeni hesap ({days} gün), mesajı var, temiz", flush=True)
-    detail = (f"seviye {u['level']} (eşik ≤{b['follow_max_level']}), hesap {datetime.date.fromtimestamp(u['created'])} ({days} gün, "
-              f"eşik ≥{b['follow_min_days']}), kicklog'da {count} mesaj")
-    evidence = [{**r, "content": f"[{r['channel']}] {r['content']}"} for r in rows]
-    if old and not count:
-        if not STATE["running"]:
+        return print(f"[şüpheli hesap] {name}: Kick kartı alınamadı: {e}", flush=True)
+    if u["level"] is None or u["level"] > CFG["bots"]["follow_max_level"]:
+        return None
+    return u["id"], u["username"], f"seviye {u['level']}, hesap {datetime.date.fromtimestamp(u['created']):%d.%m.%Y} ({int((time.time() - u['created']) // 86400)} gün)"
+
+
+def watch_follower(name):
+    """Yeni takipçi düşük seviyeliyse şüpheli listesine girer: ceza yok, kanallardan birine ilk mesajını yazınca bakılır."""
+    s = not db.find_user(name) and _suspicious(name)  # bu kanalda daha önce yazmışsa tanıdık
+    if s and archive.add_suspect(*s):
+        db.log(s[0], s[1], "takip", 0, "izleme", s[2], [])
+        print(f"[şüpheli hesap] {name}: {s[2]}, takibe alındı", flush=True)
+
+
+def first_message(me, known):
+    """Şüphelinin kanaldaki ilk mesajı: önce silinir, sonra bakılır. Reklamsa (kalıp ya da bilinen botların hazır mesajı; bu mesajda
+    ya da başka kanallarda) ban, değilse İnceleme. known False ise seviyesi daha önce sorulmamış, önce o sorulur."""
+    uid, name, b = me["user_id"], me["username"], CFG["bots"]
+    if not known:
+        s = _suspicious(name)
+        if not s:
             return
-        db.log(u["id"], u["username"], "takip", 0, "ban", detail, evidence)
-        print(f"[şüpheli takip] {name}: {detail}, ban", flush=True)
-        kick.ban(u["id"], "Şüpheli takip (düşük seviyeli eski hesap, hiç mesajı yok)")
-    else:
-        db.log(u["id"], u["username"], "takip", 0, "inceleme", detail, evidence, "open")
-        print(f"[şüpheli takip] {name}: {detail}, incelemeye", flush=True)
+        archive.add_suspect(uid, name, s[2])
+    what = "silindi"
+    try:
+        kick.delete(me["id"])
+    except Exception as e:  # silinemese de incelensin
+        what = "silinemedi"
+        print(f"[şüpheli hesap] {name}: mesaj silinemedi: {e}", flush=True)
+    info, rows = archive.suspect(uid)["info"], []
+    pats, texts = rules.bot_patterns(b), {t for t in map(rules.canned, archive.bot_texts()) if t}
+    check = lambda t: rules.bot_hit(t, *pats, b["similarity_percent"]) or (rules.canned(t) in texts and "bilinen botların hazır mesajı")
+    found_in = lambda rs: [(r, f) for r in rs if (f := check(r["content"]))]
+    hits = found_in([me])
+    if not hits:  # mesajın kendisi reklamsa kicklog beklenmez
+        try:
+            with _logs:
+                rows = kicklog.history(name, uid)
+            info += f", başka kanallarda {len(rows)}{'+' if len(rows) >= 100 else ''} mesaj"
+            hits = found_in(rows)
+        except Exception as e:
+            info += ", mesaj geçmişine bakılamadı"
+            print(f"[şüpheli hesap] {name}: {e}", flush=True)
+    show = lambda rs: [me] + [{**r, "content": f"[{r['channel']}] {r['content']}"} for r in rs if r is not me][:10]
+    if hits:
+        found = hits[0][1]
+        db.log(uid, name, "bot", 0, "ban", f"{found} (şüpheli hesap, {info})", show([r for r, _ in hits]))
+        print(f"[şüpheli hesap] {name}: {me['content']!r} -> '{found}', ban", flush=True)
+        kick.ban(uid, "Reklam botu")
+        return _auto_cross(uid, name, found)
+    try:
+        info += f", {kicklog.stats(name)['permanent']} ban kaydı"
+    except Exception as e:
+        print(f"[şüpheli hesap] {name}: {e}", flush=True)
+    db.log(uid, name, "takip", 0, "delete", f"ilk mesajı {what}: {info}", show(rows), "open")
+    print(f"[şüpheli hesap] {name}: {me['content']!r} {what}, incelemeye ({info})", flush=True)
+
+
+def _needs_check(ev):
+    """İlk mesajı şüpheli mi: True (silinecek), None (seviyesi Kick'ten sorulacak) ya da False.
+    Listedeki hesaba bütün moderasyon kanallarında, listede olmayana yalnızca ayarı açık kanalda bakılır."""
+    uid, idt, b = ev["sender"]["user_id"], ev["sender"].get("identity") or {}, CFG["bots"]
+    if not b["enabled"] or not db.is_first(uid, ev["message_id"]):
+        return False
+    if s := archive.suspect(uid):
+        return not s["clean"]
+    if not b["follow_check"] or idt.get("badges"):  # abone gibi rozeti olan bot değildir
+        return False
+    level = next((x.get("metadata", {}).get("level") for x in idt.get("badges_v2") or [] if x.get("name") == "level"), None)
+    return None if level is None or level <= b["follow_max_level"] else False
 
 
 def _auto_cross(uid, name, found):
@@ -323,6 +373,8 @@ def handle(ev, stored=False):
     if bt["enabled"] and bt["welcome_enabled"] and name.lower() == bt["welcome_sender"].lower() \
             and (follower := rules.welcome_name(text, bt["welcome_text"])):  # takip karşılaması: yeni takipçinin geçmişine bak
         print(f"[takip] {follower}: geçmişi taranacak", flush=True)
+        if bt["follow_check"]:
+            _spawn(watch_follower, follower)
         queue_scan({"id": None, "user_id": None, "username": follower, "content": ""})
         return
     if not exempt:
@@ -343,6 +395,11 @@ def handle(ev, stored=False):
             kick.ban(uid, "Reklam botu")
             _auto_cross(uid, name, found)
             return
+        check = _needs_check(ev)
+        if check is not False:
+            _spawn(first_message, me, bool(check))
+            if check:  # silinecek: diğer kurallar aynı mesaja ayrıca ceza vermesin
+                return
         if b["enabled"] and b["history_check"] and db.message_count(uid) == 1:  # kanaldaki ilk mesajı
             queue_scan(me)
         bl_on = CFG["blacklist"]["enabled"]
