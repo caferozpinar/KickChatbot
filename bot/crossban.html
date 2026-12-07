@@ -38,6 +38,10 @@ h1 { margin: 0 0 4px; font-size: 22px; }
 .name:hover { text-decoration: underline; }
 .meta { color: var(--muted); font-size: 13px; }
 .hit { font-size: 12px; color: var(--warn); border: 1px solid; border-radius: 99px; padding: 0 8px; }
+.hit.banned { color: var(--danger); } .hit.freed { color: var(--accent); }
+.arrow { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; margin: 0 -8px 0 -6px; }
+.one { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .one img { height: 18px; vertical-align: middle; }
+#q { width: 100%; max-width: 360px; margin-bottom: 12px; padding: 7px 11px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
 .note { font-size: 12px; color: var(--muted); }
 .note.err { color: var(--warn); }
 .btns { display: flex; gap: 6px; margin-left: auto; }
@@ -100,16 +104,20 @@ function sure(btn, fn) {
 let D = null, seen = "", tab = "bot", sub = "banned", judging = false;  // judging: yeniden değerlendirme sürüyor; sub: Kapananlar'ın alt sekmesi
 try { tab = localStorage.getItem("cross.tab") || "bot"; sub = localStorage.getItem("cross.sub") || "banned"; } catch (e) {}
 const TABS = [["bot", "Reklam botları"], ["review", "İncelenecek"], ["closed", "Kapananlar"]];
-const SUBS = [["banned", "Banlandı"], ["dismissed", "Geçildi"], ["bot", "Reklam botu"]];  // reklam botu: banlanan botlar
+const SUBS = [["banned", "Banlı"], ["freed", "Banı açılan"], ["bot", "Reklam botu"], ["dismissed", "Geçildi"], ["silent", "Geçildi, mesajı yok"]];
+if (!SUBS.some(([k]) => k === sub)) sub = "banned";
+let query = "";  // Kapananlar'da ada ya da nota göre arama
+const opened = new Map();  // Kapananlar'da oku açık kişiler: ad -> yerel mesajları (yüklenene kadar null)
 // Seçili kanala göre görünüm (i.here: kişi o kanalda banlı mı; izleme kanalı seçiliyse null): o kanalda banlı olmayan
 // banlanmış kayıt yeniden açık, o kanalda banlı olan açık kayıt banlanmış görünür. Kayıtların kendisi değişmez.
-const shown = i => i.here == null ? i.status : i.status === "banned" && !i.here ? "open" : i.status === "open" && i.here ? "banned" : i.status;
+// Banını senin açtığın kişi kapalı kalır.
+const shown = i => i.here == null ? i.status : i.status === "banned" && !i.here ? (i.freed ? "banned" : "open") : i.status === "open" && i.here ? "banned" : i.status;
 // Aynı kişinin aynı durumdaki kanal kayıtları tek satır: kanallar ve bütün mesajlar birlikte (en yeni kayıt başta gelir).
 function people(items) {
   const g = new Map();
   for (const raw of items) {
     const i = { ...raw, status: shown(raw), real: raw.status };
-    const k = i.username.toLowerCase() + (i.status === "open" ? "" : ":closed"), msgs = i.messages.map(m => ({ ...m, channel: i.channel }));
+    const k = i.username.toLowerCase() + (i.status === "open" ? "" : ":closed"), msgs = i.messages.map(m => ({ channel: i.channel, ...m }));
     const p = g.get(k);
     if (!p) { g.set(k, { ...i, ids: [i.id], channels: [i.channel], by: i.banned_by ? [i.banned_by] : [], messages: msgs }); continue; }
     p.ids.push(i.id);
@@ -124,7 +132,14 @@ function people(items) {
   return [...g.values()];
 }
 const inTab = (i, t) => t === "closed" ? i.status !== "open" : i.status === "open" && i.kind === t;
-const inSub = (i, s) => s === "dismissed" ? i.status === "dismissed" : i.status === "banned" && (i.kind === "bot") === (s === "bot");
+// Kapanan kişinin yeri kararın adına değil şu anki duruma bakar: "geç" denmiş ama kanalında banlı olan Banlı'dadır.
+function place(i) {
+  if (!i.banned_in.length && i.freed) return "freed";
+  if (i.known_bot || i.kind === "bot") return "bot";
+  if (i.banned_in.length || i.status === "banned") return "banned";
+  return i.messages.length ? "dismissed" : "silent";
+}
+const inSub = (i, s) => place(i) === s;
 
 async function refresh() {
   try {
@@ -156,6 +171,8 @@ function jobText(j) {
   return "";
 }
 
+const msgEl = (m, ch) => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, ch ? `[${m.channel}] ` : "", content(m.content)));
+
 function itemEl(i) {
   const banBtn = h("button", { class: "btn ban", title: "Cross ban'e katılan bütün kanallarda ban", onclick: () => sure(banBtn, () => act({ action: "ban", ids: i.ids }, r => toast(result(i.username, r)))) }, "Cross ban");
   const hereBtn = h("button", { class: "btn ban", title: `Yalnızca ${D.channel} kanalında ban`, onclick: () => sure(hereBtn, () => act({ action: "banhere", ids: i.ids },
@@ -165,24 +182,54 @@ function itemEl(i) {
       h("button", { class: "name", title: "Kullanıcı geçmişini aç", onclick: () => parent.openUser ? parent.openUser(i.user_id, i.username) : open("/profile?name=" + encodeURIComponent(i.username)) }, i.username),
       h("span", { class: "meta" }, `${i.channels.length > 1 ? i.channels.length + " kanalda banlı: " : ""}${i.channels.join(", ")} · ${full(i.at)}${i.by.length ? " · banlayan: " + i.by.join(", ") : ""}`),
       i.hit && h("span", { class: "hit", title: "Uyan reklam botu kalıbı" }, i.hit),
-      i.status === "banned" && h("span", { class: "note" }, i.real === "open" ? `${D.channel} kanalında banlı` : "cross banlandı" + (i.note ? ": " + i.note : "")),
-      i.status === "open" && i.real === "banned" && h("span", { class: "note err" }, `başka kanallarda banlandı, ${D.channel} kanalında banlı değil`),
-      i.status === "dismissed" && h("span", { class: "note" }, "geçildi"),
-      i.status === "open" && i.real !== "banned" && i.note && h("span", { class: "note err" }, i.note),
-      h("div", { class: "btns" }, i.status === "open"  // reklam botu: yalnızca cross ban
-        ? [i.kind !== "bot" && D.channel && hereBtn, banBtn,
+      i.real === "banned" && h("span", { class: "note err" }, `başka kanallarda banlandı, ${D.channel} kanalında banlı değil`),
+      i.real !== "banned" && i.note && h("span", { class: "note err" }, i.note),
+      h("div", { class: "btns" },  // reklam botu: yalnızca cross ban
+        [i.kind !== "bot" && D.channel && hereBtn, banBtn,
            i.kind !== "bot" && h("button", { class: "btn", title: "Kalıba uymasa da reklam botu say: Reklam botları sekmesine geçer", onclick: () => act({ action: "markbot", ids: i.ids }) }, "Reklam botu"),
-           h("button", { class: "btn", onclick: () => act({ action: "dismiss", ids: i.ids }) }, "Geç")]
-        : i.real !== "open" && h("button", { class: "btn", onclick: () => act({ action: "reopen", ids: i.ids }) }, "Geri al"))),
+           h("button", { class: "btn", onclick: () => act({ action: "dismiss", ids: i.ids }) }, "Geç")])),
     i.user_note && h("div", { class: "meta" }, "Not: " + i.user_note),
     h("div", { class: "msgs" }, i.messages.length
-      ? i.messages.slice(0, 5).map(m => h("div", { class: "msg" + (m.deleted ? " gone" : "") }, h("span", { class: "t" }, full(m.at)), h("span", { class: "m" }, i.channels.length > 1 ? `[${m.channel}] ` : "", content(m.content))))
+      ? i.messages.slice(0, 5).map(m => msgEl(m, i.channels.length > 1 || m.channel !== i.channel))
       : h("div", { class: "none" }, "Bu kanallarda kayıtlı mesajı bulunamadı")));
+}
+
+// Kapanan kişi: tek satır; ok bilgisayarda kayıtlı mesajlarını açar (webden çekilmez).
+function closedEl(i) {
+  const key = i.username.toLowerCase(), box = h("div", { class: "msgs" }), last = i.messages[0];
+  const fill = () => {
+    const on = opened.has(key), rows = opened.get(key);
+    arrow.textContent = on ? "▾" : "▸"; arrow.setAttribute("aria-expanded", on);
+    box.replaceChildren(...(on ? !rows ? [h("div", { class: "none" }, "Yükleniyor…")] : rows.length ? rows.map(m => msgEl(m, true)) : [h("div", { class: "none" }, "Bilgisayarda kayıtlı mesajı yok")]
+      : last ? [h("div", { class: "one" }, content(last.content))] : []));
+  };
+  const arrow = h("button", { class: "arrow", title: "Kayıtlı mesajları", "aria-label": i.username + ": kayıtlı mesajları", onclick: async () => {
+    if (opened.delete(key)) return fill();
+    opened.set(key, null); fill();
+    try { const r = await api("/api/cross", { action: "messages", id: i.id }); if (opened.has(key)) opened.set(key, r.messages); }
+    catch (e) { opened.delete(key); toast(e.message, true); }
+    if (box.isConnected) fill(); else draw();  // beklerken sayfa yenilendiyse eski satır ekranda değildir
+  } });
+  fill();
+  return h("div", { class: "item" },
+    h("div", { class: "head" }, arrow,
+      h("button", { class: "name", title: "Kullanıcı geçmişini aç", onclick: () => profile(i.username) }, i.username),
+      i.banned_in.length ? h("span", { class: "hit banned" }, i.banned_in.join(", ") + ": banlı") : i.freed && h("span", { class: "hit freed" }, "banı açıldı"),
+      h("span", { class: "meta" }, `${i.channels.join(", ")} · ${full(i.at)}${i.by.length ? " · banlayan: " + i.by.join(", ") : ""}`),
+      i.here || i.real === "open" ? null : h("div", { class: "btns" }, h("button", { class: "btn", title: "Yeniden incelemeye al", onclick: () => act({ action: "reopen", ids: i.ids }) }, "Geri al"))),
+    i.user_note && h("div", { class: "meta" }, "Not: " + i.user_note), box);
 }
 
 function draw() {
   const items = people(D.items), j = D.job, list = items.filter(i => inTab(i, tab) && (tab !== "closed" || inSub(i, sub)));
-  const closed = items.filter(i => inTab(i, "closed"));
+  const closed = items.filter(i => inTab(i, "closed")), box = h("div");
+  const fill = () => {
+    const q = query.trim().toLowerCase(), rows = tab === "closed" && q ? list.filter(i => (i.username + " " + (i.user_note || "")).toLowerCase().includes(q)) : list;
+    box.replaceChildren(rows.length ? h("div", { class: "list" }, rows.map(tab === "closed" ? closedEl : itemEl))
+      : h("div", { class: "empty" }, tab !== "closed" ? "Bekleyen kayıt yok." : q ? "Bu aramaya uyan yok." : "Kapanan kayıt yok."));
+  };
+  fill();
+  const typing = document.activeElement?.id === "q" && document.activeElement.selectionStart;  // yenilenince arama kutusu odağını kaybetmesin
   const bots = items.filter(i => inTab(i, "bot"));
   const bulk = h("button", { class: "btn ban", disabled: j.busy || !bots.length, onclick: () => sure(bulk, () => act({ action: "banbots" })) }, `Hepsini cross banla (${bots.length})`);
   $("root").replaceChildren(h("div", null,
@@ -203,8 +250,9 @@ function draw() {
     tab === "closed" ? h("div", { class: "tabs sub" }, SUBS.map(([k, l]) => h("button", { class: sub === k ? "on" : "", onclick: () => {
       sub = k; try { localStorage.setItem("cross.sub", k); } catch (e) {} draw(); } }, l, h("b", null, closed.filter(i => inSub(i, k)).length)))) : null,
     tab === "bot" && bots.length ? h("div", { class: "tools" }, bulk) : null,
-    list.length ? h("div", { class: "list" }, list.map(itemEl))
-      : h("div", { class: "empty" }, tab === "closed" ? "Kapanan kayıt yok." : "Bekleyen kayıt yok.")));
+    tab === "closed" ? h("input", { id: "q", type: "search", value: query, placeholder: "Ad ya da notta ara", "aria-label": "Kapananlarda ara", oninput: e => { query = e.target.value; fill(); } }) : null,
+    box));
+  if (typing !== false && $("q")) { $("q").focus(); $("q").setSelectionRange(typing, typing); }
 }
 refresh();
 </script>

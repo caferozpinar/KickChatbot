@@ -77,6 +77,9 @@ textarea { resize: vertical; min-height: 64px; }
 .log { padding: 0; overflow: hidden; }
 .log-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px 14px; padding: 11px 16px; border-top: 1px solid var(--line); }
 .log-row:first-child { border-top: 0; }
+.log-user + .log-user { border-top: 1px solid var(--line); }
+.log-user .past { border-top: 1px solid var(--line); background: var(--raised); padding-left: 24px; }
+.arrow { border: 0; background: none; color: var(--text); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; margin-left: -6px; }
 .log-row .when { color: var(--muted); font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .log-row .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .log-row .name { font-weight: 600; overflow-wrap: anywhere; color: var(--text); text-decoration: none; }
@@ -928,23 +931,15 @@ ${msgs.map(m => "- " + m).join("\n")}`;
     if (!logs) { loadLogs(); return [...head("Kayıtlar", "Yükleniyor…")]; }
     const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: logQuery,
       onkeydown: e => { if (e.key === "Enter") { logQuery = search.value.trim(); logs = null; render(); } } });
-    return [...head("Kayıtlar", "Bu kanaldaki bütün işlemler, en yeniden eskiye: botun, panelin, geçici moderatörlerin ve diğer moderatörlerin silme, timeout ve banları. Kayıtlar silinmez."),
+    return [...head("Kayıtlar", "Bu kanalda işlem görenler, kişi kişi: yanında son işlem yazar, oka basınca diğer kayıtları açılır. Son işlemi en yeni olan başta. Banı açılan kişi Reklam botları ve Şüpheli takip'ten çıkıp Normal'e geçer."),
       h("div", { class: "tabs" }, [["normal", "Normal"], ["bot", "Reklam botları"], ["takip", "Şüpheli takip"]].map(([k, l]) =>
-        h("button", { class: logKind === k ? "on" : "", onclick: () => { logKind = k; logs = null; render(); } }, l))),
+        h("button", { class: logKind === k ? "on" : "", onclick: () => { logKind = k; logShow = ""; logs = null; render(); } }, l))),
+      LOG_SHOW[logKind] && h("div", { class: "tabs wrap" }, [["", "Hepsi"], ...LOG_SHOW[logKind]].map(([k, l]) =>
+        h("button", { class: logShow === k ? "on" : "", onclick: () => { logShow = k; logs = null; render(); } }, l))),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { logQuery = search.value.trim(); logs = null; render(); } }, "Ara"))),
-      logs.length ? h("div", null, h("section", { class: "card log" }, logs.map(v => {
-        const d = new Date(v.at * 1000), own = v.evidence.filter(m => m.user_id === v.user_id);
-        return h("div", { class: "log-row" },
-          h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
-          h("div", { class: "head" },
-            h("a", { class: "name", href: "#kullanici", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(v.user_id, v.username); } }, v.username),
-            h("span", { class: "act " + v.action }, ACTIONS[v.action] || v.action),
-            h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · "))),
-          v.user_note && h("div", { class: "text" }, "Not: " + v.user_note),
-          own.length > 0 && h("div", { class: "text" }, own.map((m, i) => [i ? " / " : "", msgText(m)])));
-      })),
-        logMore && h("button", { class: "btn", onclick: () => loadLogs(logs[logs.length - 1].id) }, "Daha eski kayıtlar"))
+      logs.length ? h("div", null, h("section", { class: "card log" }, logs.map(logUserEl)),
+        logMore && h("button", { class: "btn", onclick: () => loadLogs(logs.length) }, "Daha eski kayıtlar"))
         : h("div", { class: "empty" }, "Kayıt yok.")];
   },
   notgir() {
@@ -1049,11 +1044,42 @@ let logKind = "normal", userBots = false;
 const botTabs = (on, pick) => h("div", { class: "tabs" }, [[false, "Normal"], [true, "Reklam botları"]].map(([k, l]) =>
   h("button", { class: on === k ? "on" : "", onclick: () => pick(k) }, l)));
 function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "notgir") unnoted = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
-let logs = null, logQuery = "", logMore = false;
-async function loadLogs(before) {
+let logs = null, logQuery = "", logMore = false, logShow = "";
+const LOG_SHOW = {  // sekmenin alt filtreleri; reklam botlarının hepsi banlı, orada gerekmez
+  normal: [["banned", "Banlı"], ["unbanned", "Banı açılan"], ["timeout", "Timeout"], ["deleted", "Silinen mesaj"], ["review", "İnceleme"]],
+  takip: [["watching", "Takipte"], ["open", "İnceleme bekleyen"], ["banned", "Banlı"], ["clean", "Temiz"]] };
+const PHASES = { watching: "ilk mesajı bekleniyor", open: "inceleme bekliyor", clean: "temiz" };
+const logOpen = new Set();  // geçmişi açık kullanıcılar: panel yeniden çizilince kapanmasın
+const LOG_COUNTS = [["ban", "ban"], ["unban", "ban açma"], ["timeout", "timeout"], ["delete", "silme"]];
+// Tek işlem: tarih, ne yapıldı, kim/neden, mesaj. lead ve tail kullanıcı satırında isim ve özet için.
+function logRow(v, lead, tail, note) {
+  const d = new Date(v.at * 1000), own = v.evidence.filter(m => m.user_id === v.user_id);
+  return h("div", { class: "log-row" },
+    h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
+    h("div", { class: "head" }, lead, h("span", { class: "act " + v.action }, v.action === "inceleme" && v.status !== "open" ? "incelendi" : ACTIONS[v.action] || v.action),
+      h("span", { class: "meta" }, [RULES[v.rule] || v.rule, v.detail].filter(Boolean).join(" · ")), tail),
+    note && h("div", { class: "text" }, "Not: " + note),
+    own.length > 0 && h("div", { class: "text" }, own.map((m, i) => [i ? " / " : "", msgText(m)])));
+}
+function logUserEl(v) {
+  const all = [v, ...v.others], name = h("a", { class: "name", href: "#kullanici", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(v.user_id, v.username); } }, v.username);
+  const state = v.banned ? v.action !== "ban" && h("span", { class: "act ban" }, "şu an banlı")
+    : v.phase ? h("span", { class: "act" + (v.phase === "open" ? " timeout" : "") }, PHASES[v.phase])
+    : v.action === "ban" && h("span", { class: "act" }, "banı açılmış");
+  if (!v.others.length) return h("div", { class: "log-user" }, logRow(v, [name, state], null, v.user_note));
+  const counts = LOG_COUNTS.map(([a, l]) => [all.filter(o => o.action === a || a === "delete" && o.action === "sil").length, l]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`).join(", ");
+  const past = h("div", { class: "past" });
+  const show = on => { arrow.textContent = on ? "▾" : "▸"; arrow.setAttribute("aria-expanded", on); past.hidden = !on; past.replaceChildren(...(on ? v.others.map(o => logRow(o)) : [])); };
+  const arrow = h("button", { class: "arrow", title: "Diğer kayıtları", "aria-label": v.username + ": diğer kayıtları", onclick: () => {
+    const on = !logOpen.has(v.user_id); on ? logOpen.add(v.user_id) : logOpen.delete(v.user_id); show(on); } });
+  show(logOpen.has(v.user_id));
+  return h("div", { class: "log-user" }, logRow(v, [arrow, name, state], h("span", { class: "meta" }, `Toplam ${all.length} kayıt${counts ? ": " + counts : ""}`), v.user_note), past);
+}
+async function loadLogs(skip) {
   try {
-    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + "&kind=" + logKind + (before ? "&before=" + before : ""));
-    logs = before ? logs.concat(page100) : page100; logMore = page100.length === 100;
+    const page100 = await api("/api/log?q=" + encodeURIComponent(logQuery) + "&kind=" + logKind + "&show=" + logShow + (skip ? "&skip=" + skip : ""));
+    const seen = new Set(skip ? logs.map(v => v.user_id) : []);  // arada yeni kayıt geldiyse sayfa kayar, aynı kişi iki kez gelmesin
+    logs = skip ? logs.concat(page100.filter(v => !seen.has(v.user_id))) : page100; logMore = page100.length === 100;
     if (page === "kayit") render();
   } catch (e) { toast(e.message, true); }
 }

@@ -57,6 +57,13 @@ def messages(name, user_id=None):
     return [dict(r) for r in _q(f"SELECT * FROM messages WHERE {sql}", arg)]
 
 
+def last_messages(names):
+    """Adların (küçük harf) arşivdeki son mesajı: {ad: {channel, content, at, deleted}}; mesajı olmayan ad yoktur."""
+    return {r["name"]: {k: r[k] for k in ("channel", "content", "at", "deleted")} for r in _q(
+        "SELECT n.value name, m.channel, m.content, MAX(m.at) at, m.deleted FROM json_each(?) n JOIN messages m ON m.username = n.value COLLATE NOCASE GROUP BY n.value",
+        json.dumps(list(names)))}
+
+
 def bans(name):
     return [dict(r) for r in _q("SELECT * FROM bans WHERE username=? COLLATE NOCASE", name)]
 
@@ -105,3 +112,15 @@ def bot_texts():
 
 def oldest(user_id, channel):
     return _q("SELECT MIN(at) m FROM messages WHERE user_id=? AND channel=?", user_id, channel)[0]["m"]
+
+
+def clean_suspects():
+    """İnceleme'de temiz denmiş şüpheli hesapların kimlikleri."""
+    return [r["user_id"] for r in _q("SELECT user_id FROM suspects WHERE clean=1")]
+
+
+def bot_names():
+    """Reklam botu olduğu bilinen adlar (küçük harf): notu öyle diyen ya da notu yokken Cross ban'de reklam botu sayılan."""
+    known = notes()
+    return {n for n, note in known.items() if note.startswith("Reklam botu")} | (
+        {r["name"] for r in _q("SELECT DISTINCT lower(username) name FROM cross WHERE kind='bot'")} - set(known))

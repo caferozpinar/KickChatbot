@@ -22,10 +22,12 @@ def violations(query):
 
 
 def log_page(query):
-    before = int(query["before"][0]) if query.get("before") else None
-    kind = query.get("kind", ["normal"])[0]
-    rows = db.log_page(before, query.get("q", [""])[0][:50], kind=kind if kind in db.LOG_KINDS else "normal")
-    return [{**v, "evidence": json.loads(v["evidence"])} for v in archive.with_notes(rows)]
+    skip = max(0, int(query.get("skip", ["0"])[0]))
+    kind, show = query.get("kind", ["normal"])[0], query.get("show", [""])[0]
+    rows = db.log_page(skip, query.get("q", [""])[0][:50], kind=kind if kind in db.LOG_KINDS else "normal",
+                       show=show if show in db.LOG_FILTERS else "", clean=archive.clean_suspects(), bots=archive.bot_names())
+    return [{**v, "evidence": json.loads(v["evidence"]), "others": [{**o, "evidence": json.loads(o["evidence"])} for o in v["others"]]}
+            for v in archive.with_notes(rows)]
 
 
 def _imported(r):

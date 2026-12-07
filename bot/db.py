@@ -171,6 +171,14 @@ def last_action(user_id, action):
     return _q("SELECT MAX(at) a FROM violations WHERE user_id=? AND action=?", user_id, action)[0]["a"] or 0
 
 
+def ban_state():
+    """Bu kanalda (şu an banlı olanlar, son ban kaydından sonra banı açılanlar): kullanıcı numaraları."""
+    banned = {r["user_id"] for r in _q("SELECT user_id FROM status WHERE state='ban'")}
+    freed = {r["user_id"] for r in _q("""SELECT user_id FROM violations GROUP BY user_id HAVING MAX(CASE WHEN action='unban' THEN at END)
+                                         > COALESCE(MAX(CASE WHEN action='ban' THEN at END), 0)""")}
+    return banned, freed - banned
+
+
 def set_status(user_id, state, until=None):
     """Kullanıcının son bilinen durumu: 'ban', 'timeout' (until'e kadar) ya da 'open'."""
     _q("INSERT OR REPLACE INTO status VALUES(?,?,?)", user_id, state, until)
@@ -236,14 +244,48 @@ def violations(n, status=None):
     return _q("SELECT * FROM violations ORDER BY id DESC LIMIT ?", n)
 
 
-LOG_KINDS = {"normal": f"NOT {BOT} AND rule != 'takip'", "bot": BOT, "takip": "rule = 'takip'"}
+# Kayıtlar sayfası: kişi tek sekmededir ve sekmesini eski kaydı değil güncel durumu belirler. Banı açılan reklam botu
+# sekmesinden, sonradan başka işlem gören şüpheli takipten çıkıp normale geçer.
+LOG_KINDS = ("normal", "bot", "takip")
+LOG_FILTERS = {  # alt filtre -> (koşul, satırda gösterilecek işlemler)
+    "": ("1", ()),
+    "banned": ("banned", ("ban",)), "unbanned": ("NOT banned AND (last_ban OR last_unban)", ("ban", "unban")),
+    "timeout": ("timeouts", ("timeout",)), "deleted": ("deletes", ("delete", "sil")), "review": ("reviews", ("inceleme",)),
+    "watching": ("phase = 'watching'", ()), "open": ("phase = 'open'", ()), "clean": ("phase = 'clean'", ())}
 
 
-def log_page(before=None, name="", n=100, kind="normal"):
-    """Kayıtlar sayfası: en yeniden eskiye, 'before' id'sinden öncekiler; name verilirse kullanıcı adında arar.
-    kind: LOG_KINDS anahtarı (normal, reklam botu, şüpheli takip)."""
-    return _q(f"""SELECT * FROM violations WHERE id < ? AND username LIKE ? ESCAPE '\\' AND {LOG_KINDS[kind]} ORDER BY id DESC LIMIT ?""",
-              before or 2**62, _like(name), n)
+def log_page(skip=0, name="", n=100, kind="normal", show="", clean=(), bots=()):
+    """Kayıtlar sayfası, kullanıcı başına bir satır: son kaydı (show seçiliyse o türden son işlemi) + others (kalan kayıtları),
+    banned (şu an banlı mı), phase (şüpheli takipteki durumu). Gösterilen işlemi en yeni olan başta; sıra olay zamanına göre
+    (kicklog'dan sonradan eklenen eski kayıt öne geçmez). skip: atlanacak kullanıcı. clean: temiz denmiş şüpheli hesaplar.
+    bots: reklam botu olduğu bilinen adlar (küçük harf); banı başka moderatör atmış olsa da bot sekmesine girer."""
+    where, acts = LOG_FILTERS[show]
+    shown = f"action IN ({','.join(repr(a) for a in acts)})" if acts else "1"
+    users = _q(f"""WITH u AS (
+        SELECT v.user_id, SUM(username LIKE ? ESCAPE '\\') hit, MAX(CASE WHEN {shown} THEN at END) shown_at,
+               MAX(CASE WHEN action = 'ban' THEN at END) last_ban, MAX(CASE WHEN action = 'unban' THEN at END) last_unban,
+               MAX(CASE WHEN {BOT} THEN at END) last_bot, MAX(CASE WHEN rule = 'takip' THEN at END) last_takip, MAX(at) last,
+               SUM(lower(username) IN (SELECT value FROM json_each(?))) named, SUM(action = 'timeout') timeouts, SUM(action IN ('delete', 'sil')) deletes, SUM(action = 'inceleme') reviews,
+               SUM(rule = 'takip' AND status = 'open') waiting, SUM(rule = 'takip' AND action != 'izleme') checked,
+               (SELECT MAX(m.at) FROM messages m WHERE m.user_id = v.user_id) last_msg,
+               COALESCE((SELECT s.state FROM status s WHERE s.user_id = v.user_id), '') state
+        FROM violations v GROUP BY v.user_id),
+      b AS (SELECT *, state = 'ban' OR (last_ban IS NOT NULL AND COALESCE(last_unban, 0) <= last_ban AND COALESCE(last_msg, 0) <= last_ban) banned FROM u),
+      k AS (SELECT *, CASE WHEN last_bot > COALESCE(last_unban, 0) AND (banned OR last_ban IS NULL) OR named AND banned THEN 'bot'
+                           WHEN last_takip = last AND (banned OR last_ban IS NULL) THEN 'takip' ELSE 'normal' END kind FROM b),
+      p AS (SELECT *, CASE WHEN kind != 'takip' OR banned THEN '' WHEN waiting THEN 'open'
+                           WHEN checked OR user_id IN ({",".join(str(int(c)) for c in clean)}) THEN 'clean' ELSE 'watching' END phase FROM k)
+      SELECT user_id, banned, phase FROM p WHERE hit AND kind = ? AND ({where}) ORDER BY COALESCE(shown_at, 0) DESC, user_id LIMIT ? OFFSET ?""",
+               _like(name), json.dumps(list(bots)), kind, n, skip)
+    rows = {u["user_id"]: [] for u in users}
+    for r in _q(f"SELECT * FROM violations WHERE user_id IN ({','.join('?' * len(rows))}) ORDER BY at DESC, id DESC", *rows):
+        rows[r["user_id"]].append(dict(r))
+    out = []
+    for u in users:
+        mine = rows[u["user_id"]]
+        top = next((r for r in mine if r["action"] in acts), mine[0])
+        out.append({**top, "banned": bool(u["banned"]), "phase": u["phase"], "others": [r for r in mine if r is not top]})
+    return out
 
 
 def unbanned(name, by, at, source):
