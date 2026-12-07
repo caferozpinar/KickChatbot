@@ -349,7 +349,7 @@ class Handle(unittest.TestCase):
         for i in range(150):
             db.log(i, "ali_x" if i % 2 else "veli", "mod", 0, "ban", "", [])
         first = db.log_page()
-        self.assertEqual((len(first), len(db.log_page(first[-1]["id"]))), (100, 50))  # sayfalı, sınır yok
+        self.assertEqual((len(first), len(db.log_page(100))), (100, 50))  # sayfalı, sınır yok
         self.assertEqual(len(db.log_page(name="_")), 75)  # '_' joker değil, harfiyen aranır
         db.log(500, "botcuk", "bot", 0, "ban", "kalıp", [])                 # reklam botları ayrı sekmede
         db.log(501, "capraz", "panel", 0, "ban", "cross ban (reklam botu), kaynak: w", [])
@@ -362,8 +362,31 @@ class Handle(unittest.TestCase):
         self.assertEqual({u["user_id"] for u in db.users(bots=True)}, {500, 501})
         self.assertIn(502, {u["user_id"] for u in db.users()})
         db.log(504, "takipci", "takip", 0, "ban", "seviye 1", [])          # şüpheli takip ayrı sekmede
-        self.assertEqual([v["user_id"] for v in db.log_page(kind="takip")], [504])
+        self.assertEqual([(v["user_id"], v["banned"]) for v in db.log_page(kind="takip")], [(504, True)])
+        self.assertNotIn(502, [v["user_id"] for v in db.log_page()])         # banlı bot normale sızmaz
         self.assertNotIn(504, [v["user_id"] for v in db.log_page()])
+        db.unbanned("takipci", "ali", time.time() + 5, "kicklog")            # kullanıcı başına tek satır: son işlem, önceki kayıtlar altında
+        db.unbanned("takipci", "ali", 1000.0, "kicklog")                     # sonradan eklenen eski kayıt öne geçmez
+        v = db.log_page()[0]
+        self.assertEqual((v["user_id"], v["action"], [(o["action"], o["at"] == 1000.0) for o in v["others"]]), (504, "unban", [("ban", False), ("unban", True)]))
+        self.assertEqual([o["evidence"] for o in panel.log_page({"q": ["takipci"], "skip": ["0"]})[0]["others"]], [[], []])
+        self.assertEqual(db.log_page(kind="takip"), [])                      # banı açılan şüpheli takipten de reklam botlarından da çıkar
+        db.unbanned("botcuk", "ali", time.time() + 9, "panel")
+        self.assertEqual([v["user_id"] for v in db.log_page(kind="bot")], [502, 501])
+        self.assertEqual([v["user_id"] for v in db.log_page(show="unbanned")], [500, 504])
+        self.assertNotIn(500, [v["user_id"] for v in db.log_page(show="banned", n=999)])
+        db.log(500, "botcuk", "mod", 0, "delete", "", [], at=time.time() + 20)
+        db.log(500, "botcuk", "mod", 0, "timeout", "", [], at=time.time() + 10)
+        self.assertEqual([(v["action"], len(v["others"])) for v in db.log_page(show="timeout")], [("timeout", 3)])
+        db.log(505, "Modbanli", "mod", 0, "ban", "ali attı", [])             # botu başka moderatör banlamış: notu reklam botu diyor
+        self.assertIn(505, [v["user_id"] for v in db.log_page(n=999)])
+        panel.note({"name": "modbanli", "note": "Reklam botu (otomatik)"})
+        self.assertEqual([v["username"] for v in panel.log_page({"q": ["modbanli"], "kind": ["bot"]})], ["Modbanli"])
+        self.assertEqual(panel.log_page({"q": ["modbanli"]}), [])
+        for uid, act, st in ((601, "izleme", "done"), (602, "izleme", "done"), (603, "delete", "open"), (604, "delete", "done")):
+            db.log(uid, f"s{uid}", "takip", 0, act, "", [], st)
+        got = {s: {v["user_id"] for v in db.log_page(kind="takip", show=s, clean=[602])} for s in ("watching", "open", "clean", "banned")}
+        self.assertEqual(got, {"watching": {601}, "open": {603}, "clean": {602, 604}, "banned": set()})
 
     def test_channels_isolated(self, llm, kick):
         two = copy.deepcopy(TEST_CFG)
@@ -565,6 +588,23 @@ class Handle(unittest.TestCase):
         self.assertFalse(next(i for i in crossban.view()["items"] if i["id"] == "w:yerel")["here"])  # sayfa bunu açık gösterir
         db.set_status(405, "ban")
         self.assertTrue(next(i for i in crossban.view()["items"] if i["id"] == "w:yerel")["here"])
+        db.log(405, "Yerel", "panel", 0, "ban", "", [])
+        row = lambda: next(i for i in crossban.view()["items"] if i["id"] == "w:yerel")
+        self.assertEqual((row()["banned_in"], row()["freed"], row()["messages"]), (["test"], False, []))
+        archive.save_messages([{"id": "y1", "channel": "baska", "user_id": 405, "username": "Yerel", "content": "selam", "deleted": False, "at": 5}])
+        db.unbanned("Yerel", "ali", time.time() + 5, "panel")                    # banını açtık
+        crossban.act({"action": "markbot", "id": "w:yerel"})
+        self.assertEqual((row()["banned_in"], row()["freed"], row()["messages"][0]["content"]), ([], True, "selam"))  # mesaj arşivden
+        with mock.patch("bot.kicklog._get", side_effect=AssertionError("webe gidildi")):
+            self.assertEqual([m["content"] for m in crossban.act({"action": "messages", "id": "w:yerel"})["messages"]], ["selam"])
+        with mock.patch("bot.crossban.threading.Thread") as t:
+            crossban.act({"action": "banbots"})
+        crossban.JOB["busy"] = False
+        self.assertNotIn("w:yerel", [i["id"] for i in t.call_args.kwargs["args"][1]])  # toplu ban geri banlamaz
+        seen, done = [], threading.Event()
+        crossban._background(lambda: (seen.append(bot.CURRENT.get(None)), done.set()))
+        self.assertTrue(done.wait(5))
+        self.assertEqual(seen, ["test"])                                          # arka plan işi kanal bağlamını devralır
         archive._q("DELETE FROM cross WHERE id='w:yerel'")
         crossban.act({"action": "dismiss", "id": items["Botcuk"]["id"]})
         self.assertEqual({(i["username"], i["channel"]): i["status"] for i in crossban.items()},

@@ -65,7 +65,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   kişinin hepsine uygulanır ve ban sebebine bütün kanallar yazılır. Bota yeni kalıp tanıttıktan sonra **Yeniden
   değerlendir** açıktaki kayıtları yeni kalıplarla tekrar sınıflar; uyanlar **Reklam botları**'na geçer; sürerken düğme kilitlenir ve "Değerlendiriliyor…" yazar, bitince kaç kaydın taşındığı gösterilir.
   Kalıba uymayan bir botu **Reklam botu** düğmesi elle Reklam botları'na taşır (yeniden değerlendirme geri almaz; banı
-  "reklam botu" olarak kaydedilir). **Kapananlar** üç alt sekmeye ayrılır: **Banlandı**, **Geçildi**, **Reklam botu**.
+  "reklam botu" olarak kaydedilir). **Kapananlar**'da kişinin yerini şu anki
+  durumu belirler: **Banlı**, **Banı açılan**, **Reklam botu**, **Geçildi**, **Geçildi, mesajı yok**. Ok, kişinin bilgisayarda
+  kayıtlı mesajlarını açar (webden çekilmez). Banını açtığın kişi yeniden listeye düşmez, toplu cross ban da onu banlamaz.
   Liste panelde seçili kanala göre gösterilir: o kanalda banlı olmayanlar açık, banlı olanlar Kapananlar'da durur;
   başka kanallarda banlanıp seçili kanalda banlı olmayanlar (ör. cross ban'e sonradan katılan kanal) yeniden incelemeye
   gelir. Başka moderatörün elle attığı ya da bot kapalıyken atılan banları **Kicklog'dan geçmiş banları çek** kendi
@@ -109,7 +111,7 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   yenilerini ekler. Genel aramadan sonra
   panele ekli kanalların her biri kicklog'da ayrıca, kanal filtresiyle sorulur. Böylece senin kanallarındaki mesajlar
   genel aramada az çıksa da eksiksiz gelir. Bir cezanın öncesindeki
-  mesajlar yüklü değilse kicklog'da o tarihten geriye 2023 başına kadar aranır. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfasında kanaldaki bütün işlemler aranabilir.
+  mesajlar yüklü değilse kicklog'da o tarihten geriye 2023 başına kadar aranır. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfası seçili kanalda işlem görenleri kişi kişi listeler: yanında son işlem yazar, oka basınca diğer kayıtları açılır. Banlılar, banı açılanlar, timeout'lar ve silinen mesajlar ayrı ayrı süzülebilir. Sekmeyi kişinin güncel durumu belirler (başka moderatörün banladığı bot da notuna ya da Cross ban'deki işaretine göre Reklam botları'ndadır): banı açılan, Reklam botları ve Şüpheli takip'ten çıkıp Normal'e geçer. Şüpheli takip'te kişi takipte, inceleme bekliyor, banlı ya da temiz görünür.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.
