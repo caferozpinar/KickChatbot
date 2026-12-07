@@ -259,6 +259,13 @@ def find_user(name):
     return dict(rows[0]) if rows else None
 
 
+def banned():
+    """Bu kanalda şu an banlı olanların son ban kaydı. auto: reklam botu ya da şüpheli takip (sebebi zaten kayıtlı)."""
+    return _q(f"""SELECT id, at, user_id, username, rule, detail, evidence, ({BOT} OR rule = 'takip') auto FROM violations
+                  WHERE id IN (SELECT MAX(id) FROM violations WHERE action = 'ban' GROUP BY user_id)
+                  AND user_id IN (SELECT user_id FROM status WHERE state = 'ban')""")
+
+
 def known_user(name):
     """find_user gibi; mesajı yoksa kayıtlarda (ör. hiç yazmadan banlanmış) aranır."""
     return find_user(name) or next((dict(r) for r in _q("SELECT user_id, username FROM violations WHERE username=? COLLATE NOCASE ORDER BY id DESC LIMIT 1", name)), None)
