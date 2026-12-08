@@ -163,10 +163,12 @@ const result = (name, r) => r.done.length ? `${name}: ${r.done.join(", ")} kanal
 
 function jobText(j) {
   if (j.busy && j.what === "sync") return `Kanallarındaki banlar eşitleniyor: ${j.done}/${j.total} kanal`;
+  if (j.busy && j.what === "lookup") return `Mesajı olmayanların diğer kanallardaki mesajlarına bakılıyor: ${j.done}/${j.total} kişi`;
   if (j.busy) return j.what === "pull" ? (j.total ? `Kicklog'dan çekiliyor: ${j.done}/${j.total} kişi` : "Kicklog'dan ban listeleri alınıyor…")
     : `Cross ban atılıyor: ${j.done}/${j.total}`;
   if (j.error) return "Durdu: " + j.error;
   if (j.what === "pull") return `Son çekim bitti: ${j.added} yeni kayıt`;
+  if (j.what === "lookup") return `Bitti: ${j.found} kişinin mesajı bulundu`;
   if (j.what === "banbots") return `Toplu cross ban bitti: ${j.done} kişi`;
   return "";
 }
@@ -250,6 +252,8 @@ function draw() {
     tab === "closed" ? h("div", { class: "tabs sub" }, SUBS.map(([k, l]) => h("button", { class: sub === k ? "on" : "", onclick: () => {
       sub = k; try { localStorage.setItem("cross.sub", k); } catch (e) {} draw(); } }, l, h("b", null, closed.filter(i => inSub(i, k)).length)))) : null,
     tab === "bot" && bots.length ? h("div", { class: "tools" }, bulk) : null,
+    tab === "review" && list.length ? h("div", { class: "tools" }, h("button", { class: "btn", disabled: j.busy, title: "Banlandığı kanalda mesajı olmayanların diğer kanallardaki mesajlarını kicklog'dan çeker; reklam botu çıkan Reklam botları'na geçer, kimse banlanmaz",
+      onclick: () => act({ action: "lookup" }) }, "Mesajı olmayanların geçmişine bak")) : null,
     tab === "closed" ? h("input", { id: "q", type: "search", value: query, placeholder: "Ad ya da notta ara", "aria-label": "Kapananlarda ara", oninput: e => { query = e.target.value; fill(); } }) : null,
     box));
   if (typing !== false && $("q")) { $("q").focus(); $("q").setSelectionRange(typing, typing); }

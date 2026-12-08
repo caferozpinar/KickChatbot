@@ -6,7 +6,8 @@ import contextvars, json, threading, time
 from . import CFG, CURRENT, ROOT, archive, current, db, kick, kicklog, rules, slugs
 
 MANUAL = "elle işaretlendi"  # panelden reklam botu sayılan kayıt: yeniden değerlendirme geri almaz
-JOB = {"busy": False, "what": "", "done": 0, "total": 0, "added": 0, "error": None}  # geçmiş çekme ya da toplu ban
+JOB = {"busy": False, "what": "", "done": 0, "total": 0, "added": 0, "found": 0, "error": None}  # geçmiş çekme, mesaj arama ya da toplu ban
+SILENT = "Kicklog'da hiç mesajı yok"
 
 
 def _in(slug, fn):
@@ -31,6 +32,15 @@ def classify(rows):
         pats = rules.bot_patterns(b)
         return next((hit for r in rows if (hit := rules.bot_hit(r["content"], *pats, b["similarity_percent"]))), None)
     return next((hit for slug in slugs() if (hit := _in(slug, check))), None)
+
+
+def judge(msgs):
+    """classify; mesajlar başka kanallardan geldiyse (channel alanı var) en az üçte biri reklam olmalı: sohbet eden birinin
+    kalıba denk gelen tek mesajı onu toplu banlanan reklam botlarına düşürmesin."""
+    hit = classify(msgs)
+    if hit and any("channel" in m for m in msgs) and 3 * sum(bool(classify([m])) for m in msgs) < len(msgs):
+        return None
+    return hit
 
 
 def add(channel, username, user_id, at, by, rows, status="open"):
@@ -100,7 +110,7 @@ def local_messages(body):
         for m in _in(slug, lambda: db.history(uid or (db.find_user(name) or {}).get("user_id"))["messages"]):
             out.setdefault(m["id"], {"channel": slug, "content": m["content"], "at": m["at"], "deleted": m["deleted"]})
     seen = {(m["channel"], m["content"]) for m in out.values()}
-    extra = [{**m, "channel": r["channel"]} for r in rows for m in r["messages"] if (r["channel"], m["content"]) not in seen]
+    extra = [{"channel": r["channel"], **m} for r in rows for m in r["messages"] if (m.get("channel", r["channel"]), m["content"]) not in seen]
     return {"messages": sorted([*out.values(), *extra], key=lambda m: m["at"], reverse=True)[:200]}
 
 
@@ -211,14 +221,16 @@ def act(body):
         return reclassify()
     if action == "messages":
         return local_messages(body)
-    if action in ("pull", "banbots"):
+    if action in ("pull", "banbots", "lookup"):
         if JOB["busy"]:
             raise ValueError("Önceki iş sürüyor, bitince tekrar dene")
         if action == "pull" and not watched():
             raise ValueError("İzleme modunda kanal yok")
-        JOB.update(busy=True, what=action, done=0, total=0, added=0, error=None)
-        if action == "pull":
-            _background(_pull)
+        if action == "lookup" and not _silent():
+            raise ValueError("İncelenecek'te mesajı olmayan kayıt yok")
+        JOB.update(busy=True, what=action, done=0, total=0, added=0, found=0, error=None)
+        if action in ("pull", "lookup"):
+            _background(_fetch, action)
         else:  # seçili kanalın Reklam botları sekmesindekiler: açık olanlar ve o kanalda banlı olmayan banlanmışlar
             rows = items()
             here, uids, freed = banned_here(rows), _uids(rows), _ours()[1]  # freed: banını açtığımız kişi toplu banla geri banlanmasın
@@ -233,36 +245,77 @@ def reclassify():
     """Kalıplar değiştiyse açıktaki kayıtlar yeniden sınıflanır. Reklam botuna geçen kayıt sayısı."""
     moved = 0
     for i in items():
-        if i["status"] == "open" and i["hit"] != MANUAL and (hit := classify(i["messages"])) != i["hit"]:
+        if i["status"] == "open" and i["hit"] != MANUAL and (hit := judge(i["messages"])) != i["hit"]:
             archive._q("UPDATE cross SET kind=?, hit=? WHERE id=?", "bot" if hit else "review", hit, i["id"])
             moved += bool(hit) and i["kind"] != "bot"
     return {"moved": moved}
 
 
-def _pull():
-    """Kicklog'dan izlenen kanalların bütün kalıcı banları; listede olmayan her kişinin o kanaldaki mesajları çekilip sınıflanır."""
+def _fetch(action):
+    """Kicklog işleri. pull: geçmiş banlar, ardından mesajsız kalanların diğer kanallardaki mesajları; lookup: yalnızca ikincisi."""
     try:
-        reclassify()
-        known, todo = {r["id"] for r in archive._q("SELECT id FROM cross")}, {}
-        for slug, room in watched():
-            for b in kicklog.channel_bans(room):
-                key = f"{slug}:{b['username'].lower()}"
-                if key not in known:
-                    todo.setdefault(key, (slug, b))  # en yeni ban
-            time.sleep(1)
-        JOB["total"] = len(todo)
-        for slug, b in todo.values():
-            rows, _ = kicklog.search(b["username"], pages=1, channel=slug)
-            rows = [{**r, "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"])} for r in rows]
-            archive.save_messages(rows)
-            JOB["added"] += add(slug, b["username"], rows[0]["user_id"] if rows else None, b["at"], b["by"], rows)
-            JOB["done"] += 1
-            time.sleep(1)
+        if action == "pull":
+            _pull()
+        _lookup([i for i in _silent() if action == "lookup" or i["note"] != SILENT])  # boş çıkana her çekimde yeniden bakılmaz
         _sync_ours()
     except (RuntimeError, OSError, ValueError, KeyError) as e:
         JOB["error"] = str(e)
     finally:
-        JOB["busy"] = False
+        JOB.update(busy=False, what=action)
+
+
+def _pull():
+    """Kicklog'dan izlenen kanalların bütün kalıcı banları; listede olmayan her kişinin o kanaldaki mesajları çekilip sınıflanır."""
+    reclassify()
+    known, todo = {r["id"] for r in archive._q("SELECT id FROM cross")}, {}
+    for slug, room in watched():
+        for b in kicklog.channel_bans(room):
+            key = f"{slug}:{b['username'].lower()}"
+            if key not in known:
+                todo.setdefault(key, (slug, b))  # en yeni ban
+        time.sleep(1)
+    JOB["total"] = len(todo)
+    for slug, b in todo.values():
+        rows = _search(b["username"], channel=slug)
+        JOB["added"] += add(slug, b["username"], rows[0]["user_id"] if rows else None, b["at"], b["by"], rows)
+        JOB["done"] += 1
+        time.sleep(1)
+
+
+def _search(name, uid=None, channel=None):
+    """Kişinin kicklog'daki son mesajları (en çok 50), arşive de yazılır."""
+    rows, _ = kicklog.search(name, uid, pages=1, channel=channel)
+    rows = [{**r, "channel": r["channel"].lower(), "at": kicklog.epoch(r["at"])} for r in rows]
+    archive.save_messages(rows)
+    return rows
+
+
+def _silent():
+    """İncelenecek'te olup hiçbir kaydında mesajı olmayanlar, kişi başına en yeni kayıt."""
+    rows, out = items(), {}
+    spoke = {r["username"].lower() for r in rows if r["messages"]}
+    for r in rows:
+        if r["status"] == "open" and r["kind"] == "review" and r["username"].lower() not in spoke:
+            out.setdefault(r["username"].lower(), r)
+    return list(out.values())
+
+
+def _lookup(todo):
+    """Banlandığı kanalda mesajı olmayanların bütün kanallardaki son 10 mesajı kayda yazılır, reklam botuysa Reklam botları'na geçer. Kimse banlanmaz."""
+    JOB.update(what="lookup", done=0, total=len(todo))
+    for i in todo:
+        rows = _search(i["username"], i["user_id"])
+        if rows:
+            msgs = [{k: r[k] for k in ("channel", "content", "at", "deleted")} for r in rows[:10]]
+            hit = judge(msgs)
+            archive._q("UPDATE cross SET messages=?, kind=?, hit=?, note='' WHERE id=? AND status='open' AND kind='review'",
+                       json.dumps(msgs, ensure_ascii=False), "bot" if hit else "review", hit, i["id"])
+            archive._q("UPDATE cross SET user_id=? WHERE lower(username)=? AND user_id IS NULL", rows[0]["user_id"], i["username"].lower())
+            JOB["found"] += 1
+        else:
+            archive._q("UPDATE cross SET note=? WHERE id=? AND status='open'", SILENT, i["id"])
+        JOB["done"] += 1
+        time.sleep(1)
 
 
 def _sync_ours():
