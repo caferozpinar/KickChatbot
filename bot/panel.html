@@ -372,25 +372,33 @@ const mergeable = p => p in MERGE_KEY;
 const xferOut = new Set(XFER.flatMap(([, f]) => f.filter(([, , personal]) => !personal).map(([p]) => p)));
 let xferIn = null;  // {values, sel, unknown, conflicts}
 const pathGet = (o, p) => p.split(".").reduce((x, k) => x?.[k], o);
-// Paylaşım kodu: "KB1-" + sıkıştırılmış JSON'un base64url hâli. Tek satır, sohbet uygulamalarında bozulmaz.
+// Paylaşım kodu: "KB2-" + sıkıştırılmış JSON'un 62'lik sayı hâli + "-". İçinde yalnızca harf ve rakam var: sohbet uygulamaları
+// eski kodun (KB1, base64url) _ ve - karakterlerini biçimlendirme sanıp bozuyordu. deflate sağlama toplamı taşır, bozuk kod okunmaz.
+const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const pipe = (bytes, stream) => new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
 async function exportText(src, sel) {
   const out = {};
   for (const [, f] of XFER) for (const [p] of f) if (sel.has(p)) out[p] = pathGet(src, p);
-  const z = new Uint8Array(await pipe(new TextEncoder().encode(JSON.stringify({ "kick-bot-ayar": 1, ayarlar: out })), new CompressionStream("deflate-raw")));
-  let bin = ""; z.forEach(b => bin += String.fromCharCode(b));
-  return "KB1-" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const z = new Uint8Array(await pipe(new TextEncoder().encode(JSON.stringify({ "kick-bot-ayar": 1, ayarlar: out })), new CompressionStream("deflate")));
+  let code = "";
+  for (let n = BigInt("0x" + Array.from(z, b => b.toString(16).padStart(2, "0")).join("")); n; n /= 62n) code = B62[n % 62n] + code;  // deflate 0x78 ile başlar, baştaki sıfır kaybolmaz
+  return `KB2-${code}-`;
 }
 async function parseImport(text) {
   let data;
   text = text.trim();
   try {
-    if (/^KB1-/.test(text)) {  // eski sürümlerin JSON metni de okunur
+    const code = text.match(/KB2-([^-]+)-/);  // etrafındaki yazı, satır sonu, tırnak önemsiz
+    if (code) {
+      let n = 0n;
+      for (const c of code[1].replace(/[^0-9A-Za-z]/g, "")) n = n * 62n + BigInt(B62.indexOf(c));
+      text = new TextDecoder().decode(await pipe(Uint8Array.from(n.toString(16).match(/../g), x => parseInt(x, 16)), new DecompressionStream("deflate")));
+    } else if (/^KB1-/.test(text)) {  // eski sürümlerin kodu ve JSON metni de okunur
       const bin = atob(text.slice(4).replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/"));
       text = new TextDecoder().decode(await pipe(Uint8Array.from(bin, c => c.charCodeAt(0)), new DecompressionStream("deflate-raw")));
     }
     data = JSON.parse(text);
-  } catch (e) { throw new Error("Kod okunamadı: tamamını kopyaladığından emin ol"); }
+  } catch (e) { throw new Error(/^KB1-/.test(text) ? "Kod okunamadı: eski tür kod (KB1) sohbette bozulmuş olabilir. Gönderen uygulamasını güncelleyip yeniden kopyalasın" : "Kod okunamadı: KB2- ile başlayıp - ile biten kodun tamamını kopyaladığından emin ol"); }
   if (!data || data["kick-bot-ayar"] !== 1 || typeof data.ayarlar !== "object") throw new Error("Bu bir kick-bot ayar metni değil");
   const known = new Map(XFER.flatMap(([, f]) => f.map(([p, , personal]) => [p, personal])));
   const values = {}, unknown = [];
@@ -870,7 +878,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       ex);
     fillEx();
 
-    const paste = h("textarea", { placeholder: "Paylaşılan ayar kodunu (KB1-…) buraya yapıştır", style: "min-height:110px;font-family:monospace;font-size:12px" });
+    const paste = h("textarea", { placeholder: "Paylaşılan ayar kodunu (KB2-…-) buraya yapıştır", style: "min-height:110px;font-family:monospace;font-size:12px" });
     let imCard;
     if (!xferIn) {
       imCard = card(`İçe aktar (${current() ? current().slug : "kanal"})`,

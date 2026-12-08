@@ -86,8 +86,9 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   banlanır. Normal ban, timeout ve silme yalnızca o kanalda kalır. Reklam botları ayarındaki **Reklam botu banlarını otomatik cross
   banla** açıksa, o kanalda reklam botu diye banlanan kişi katılan diğer kanallarda da hemen banlanır (kanal başına
   açılıp kapatılır, varsayılan kapalı).
-- **Ayar aktarma:** ayarları başlık başlık seçip tek satırlık bir kod (`KB1-…`) olarak kopyala, başkasıyla paylaş.
-  Modüllerin açık/kapalı durumu da paylaşılır. Eski sürümlerin JSON metni de okunur. Gelen koddan hangi
+- **Ayar aktarma:** ayarları başlık başlık seçip tek satırlık bir kod (`KB2-…-`) olarak kopyala, başkasıyla paylaş. Kod yalnızca
+  harf ve rakamdan oluşur, sohbet uygulamaları bozmaz; v1.0.55 ve öncesi bu kodu okuyamaz, yeni sürüm eski kodu (`KB1-…`) okur.
+  Modüllerin açık/kapalı durumu da paylaşılır. Daha eski sürümlerin JSON metni de okunur. Gelen koddan hangi
   ayarların alınacağını seçersin; çakışanlar için birleştir, üstüne yaz ya da eskiyi tut sorulur. Kick girişin ve
   uygulama anahtarın metne girmez; kişisel ayarlar (nick, geçici moderatörler, Ollama adresi) başta seçili gelmez.
 - **Kullanıcılar:** kimin kaç mesajı silindi, kaç kez timeout ve ban aldı, şu an banlı ya da timeout'ta mı. Filtre
