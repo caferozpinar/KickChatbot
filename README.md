@@ -59,6 +59,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   banlar kendiliğinden düşer. **Kicklog'dan geçmiş banları çek** izlenen kanalların kicklog'daki bütün kalıcı banlarını
   getirir ve her kişinin o kanaldaki mesajlarını reklam botu kalıplarından geçirir: uyanlar **Reklam botları**
   sekmesine (tek tek ya da **Hepsini cross banla**), diğerleri mesajlarıyla birlikte **İncelenecek** sekmesine gider.
+  Banlandığı kanalda mesajı olmayanların diğer kanallardaki son 10 mesajına da bakılır (İncelenecek'teki **Mesajı olmayanların
+  geçmişine bak** aynısını elle yapar): en az üçte biri reklamsa Reklam botları'na geçer, değilse mesajlarıyla İncelenecek'te kalır.
   Yayıncıya hakaret gibi ciddi olanları **Cross ban**, gerisini **Geç** ile kapatırsın. Cross ban, Genel sayfasında
   cross ban'e katılan moderasyon kanallarında banlar (yazdırma modundaki kanalda yalnızca kaydedilir). Birden fazla
   kanalda banlanan kişi tek satırda görünür: banlandığı kanallar ve bütün kanallardaki mesajları birlikte; düğmeler

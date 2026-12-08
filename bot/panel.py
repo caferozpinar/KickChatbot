@@ -113,7 +113,7 @@ def _written(name, uid, channels):
     """Kişinin bilinen bütün mesajları: arşiv, Cross ban kaydı ve banlandığı kanallar. [(kanal, metin)], eskiden yeniye."""
     rows = [(m["at"], m["channel"], m["content"]) for m in archive.messages(name, uid)]
     for r in archive._q("SELECT channel, messages FROM cross WHERE lower(username)=?", name.lower()):
-        rows += [(m["at"], r["channel"], m["content"]) for m in json.loads(r["messages"])]
+        rows += [(m["at"], m.get("channel", r["channel"]), m["content"]) for m in json.loads(r["messages"])]
     for slug in channels:
         token = CURRENT.set(slug)
         try:

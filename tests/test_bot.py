@@ -606,6 +606,23 @@ class Handle(unittest.TestCase):
         self.assertTrue(done.wait(5))
         self.assertEqual(seen, ["test"])                                          # arka plan işi kanal bağlamını devralır
         archive._q("DELETE FROM cross WHERE id='w:yerel'")
+        # İncelenecek'te mesajı olmayanlar: diğer kanallardaki mesajları; kalıba denk gelen tek mesaj sohbet edeni bot yapmaz
+        for n in ("Reklamci", "Sohbetci", "Sessiz"):
+            crossban.add("w", n, None, 1, "m", [])
+        said = lambda uid, name, texts: ([{"id": f"{uid}-{k}", "user_id": uid, "username": name, "content": t, "channel": "Baska", "at": "2026-12-01T08:00:00Z",
+                                           "deleted": False} for k, t in enumerate(texts)], None)
+        found = {"Reklamci": said(501, "Reklamci", ["deneme bonus burada"]), "Sohbetci": said(502, "Sohbetci", ["deneme bonus burada"] + ["selam"] * 9), "Sessiz": ([], None)}
+        with mock.patch("bot.kicklog.search", side_effect=lambda name, *a, **k: found[name]) as search, mock.patch("bot.kicklog.channel_bans", return_value=[]), \
+                mock.patch("bot.crossban.time.sleep"), mock.patch.object(crossban, "_background", side_effect=lambda fn, *a: fn(*a)):
+            crossban.act({"action": "lookup"})
+            self.assertEqual((crossban.JOB["error"], crossban.JOB["found"], crossban.JOB["busy"], search.call_count), (None, 2, False, 3))
+            crossban.act({"action": "pull"})                                       # boş çıkana her çekimde yeniden bakılmaz
+            self.assertEqual((crossban.JOB["error"], search.call_count), (None, 3))
+        got = {i["username"]: i for i in crossban.items()}
+        self.assertEqual([(got[n]["kind"], got[n]["user_id"], got[n]["status"], len(got[n]["messages"])) for n in ("Reklamci", "Sohbetci", "Sessiz")],
+                         [("bot", 501, "open", 1), ("review", 502, "open", 10), ("review", None, "open", 0)])
+        self.assertEqual((got["Reklamci"]["messages"][0]["channel"], got["Sessiz"]["note"]), ("baska", crossban.SILENT))
+        archive._q("DELETE FROM cross WHERE id IN ('w:reklamci', 'w:sohbetci', 'w:sessiz')")
         crossban.act({"action": "dismiss", "id": items["Botcuk"]["id"]})
         self.assertEqual({(i["username"], i["channel"]): i["status"] for i in crossban.items()},
                          {("Botcuk", "w"): "dismissed", ("Kufurcu", "w"): "banned", ("kufurcu", "z"): "banned"})
