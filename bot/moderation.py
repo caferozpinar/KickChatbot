@@ -139,8 +139,27 @@ def watch_follower(name):
     """Yeni takipçi düşük seviyeliyse şüpheli listesine girer: ceza yok, kanallardan birine ilk mesajını yazınca bakılır."""
     s = not db.find_user(name) and _suspicious(name)  # bu kanalda daha önce yazmışsa tanıdık
     if s and archive.add_suspect(*s):
-        db.log(s[0], s[1], "takip", 0, "izleme", s[2], [])
-        print(f"[şüpheli hesap] {name}: {s[2]}, takibe alındı", flush=True)
+        info, clean = s[2], False
+        try:  # takip ile ilk mesaj arasında kicklog'a bakmaya vakit var: başka kanallarda reklamsız mesajı ve banı yoksa ilk mesajı silinmez
+            with _logs:
+                rows = kicklog.history(s[1], s[0])
+            hits, bans = _bot_hits(rows), kicklog.stats(s[1])["permanent"]
+            clean = bool(rows) and not hits and not bans
+            info += f", başka kanallarda {len(rows)}{'+' if len(rows) >= 100 else ''} mesaj, {bans} ban kaydı"
+        except Exception as e:
+            print(f"[şüpheli hesap] {name}: {e}", flush=True)
+        if clean:
+            archive.clean_suspect(s[0], True)
+        db.log(s[0], s[1], "takip", 0, "izleme", info + (", temiz" if clean else ""), [])
+        print(f"[şüpheli hesap] {name}: {info}, {'temiz' if clean else 'takibe alındı'}", flush=True)
+
+
+def _bot_hits(rs):
+    """Reklam olan mesajlar: (mesaj, neden) listesi. Kalıp ya da bilinen botların hazır mesajı."""
+    b = CFG["bots"]
+    pats, texts = rules.bot_patterns(b), {t for t in map(rules.canned, archive.bot_texts()) if t}
+    check = lambda t: rules.bot_hit(t, *pats, b["similarity_percent"]) or (rules.canned(t) in texts and "bilinen botların hazır mesajı")
+    return [(r, f) for r in rs if (f := check(r["content"]))]
 
 
 def first_message(me, known):
@@ -159,9 +178,7 @@ def first_message(me, known):
         what = "silinemedi"
         print(f"[şüpheli hesap] {name}: mesaj silinemedi: {e}", flush=True)
     info, rows = archive.suspect(uid)["info"], []
-    pats, texts = rules.bot_patterns(b), {t for t in map(rules.canned, archive.bot_texts()) if t}
-    check = lambda t: rules.bot_hit(t, *pats, b["similarity_percent"]) or (rules.canned(t) in texts and "bilinen botların hazır mesajı")
-    found_in = lambda rs: [(r, f) for r in rs if (f := check(r["content"]))]
+    found_in = _bot_hits
     hits = found_in([me])
     if not hits:  # mesajın kendisi reklamsa kicklog beklenmez
         try:
