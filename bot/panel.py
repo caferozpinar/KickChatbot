@@ -83,6 +83,15 @@ def note(body):
     archive.set_note(_name(body), text)
 
 
+def watchlist():
+    """Kara liste sayfası: listedekilerin bütün kanallardaki bilinen son 10 mesajı, son yazan başta. Kicklog'a gitmez, ceza yok."""
+    out = []
+    for name in archive.watchlist():
+        p = profile({"name": name, "local": True})
+        out.append({"username": name, "note": p["note"], "messages": p["messages"][:10]})
+    return sorted(out, key=lambda p: p["messages"][0]["at"] if p["messages"] else 0, reverse=True)
+
+
 def unnoted():
     """Not gir sayfası: moderasyon kanallarında banlı olup notu olmayanlar, kişi başına bir satır, en yeni ban başta.
     Reklam botları ve şüpheli takip banları girmez."""
@@ -456,7 +465,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -510,6 +519,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(400, {"error": "Geçersiz istek"})
         elif url.path == "/api/cross":
             self._json(200, {**crossban.view(), "job": crossban.JOB, "watched": [s for s, _ in crossban.watched()]})
+        elif url.path == "/api/watchlist":
+            self._json(200, watchlist())
         elif url.path == "/api/unnoted":
             self._json(200, unnoted_page())
         elif url.path == "/api/channels":

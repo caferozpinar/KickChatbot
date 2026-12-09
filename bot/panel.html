@@ -189,7 +189,7 @@ const NAV = [
   ["Ana", [["kurulum", "Kurulum"], ["genel", "Genel"]]],
   ["Kurallar", [["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["model", "Yapay zekâ"]]],
   ["Kanal botu", [["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"]]],
-  ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["crossban", "Cross ban"]]],
+  ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"]]],
   ["Kayıt", [["inceleme", "İnceleme"], ["notgir", "Not gir"], ["kayit", "Kayıtlar"]]],
   ["Diğer", [["aktar", "Ayar aktarma"]]],
 ];
@@ -950,6 +950,20 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         logMore && h("button", { class: "btn", onclick: () => loadLogs(logs.length) }, "Daha eski kayıtlar"))
         : h("div", { class: "empty" }, "Kayıt yok.")];
   },
+  karaliste() {
+    if (!blacklisted) { loadBlacklisted(); return [...head("Kara liste", "Yükleniyor…")]; }
+    const add = async () => {
+      const name = input.value.trim().replace(/^@/, "");
+      if (!name) return;
+      try { await api("/api/watchlist", { name, on: true }); } catch (e) { return toast(e.message, true); }
+      input.value = ""; pullBlacklisted([name]);
+    };
+    const input = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adı", "aria-label": "Kara listeye eklenecek kullanıcı adı", onkeydown: e => e.key === "Enter" && add() });
+    return [...head("Kara liste", "Takip ettiğin kişilerin bütün kanallardaki son 10 mesajı, son yazan başta. Yalnızca takip: kimseye ceza verilmez. Botun açık olmadığı kanallardaki yeni mesajlar için Kicklog'dan yenile."),
+      card(null, h("div", { class: "row" }, h("div", { class: "grow" }, input), h("button", { class: "btn primary", disabled: !!pulling, onclick: add }, "Ekle"),
+        h("button", { class: "btn", disabled: !!pulling || !blacklisted.length, onclick: () => pullBlacklisted(blacklisted.map(p => p.username)) }, pulling || "Kicklog'dan yenile"))),
+      blacklisted.length ? h("section", { class: "card log" }, blacklisted.map(blacklistedEl)) : h("div", { class: "empty" }, "Listede kimse yok.")];
+  },
   notgir() {
     if (!unnoted) { loadUnnoted(); return [...head("Not gir", "Yükleniyor…")]; }
     return [...head("Not gir", "Banlı olup not girmediğin kişiler, moderatör olduğun bütün kanallardan. Notlar yalnızca sende durur, Kick'teki ban sebebine yazılmaz. Reklam botu ve şüpheli takip banları buraya düşmez; reklam botu olduğu mesajından ya da hesabından anlaşılanlara not kendiliğinden yazılır."),
@@ -1051,7 +1065,7 @@ async function openPinned() {
 let logKind = "normal", userBots = false;
 const botTabs = (on, pick) => h("div", { class: "tabs" }, [[false, "Normal"], [true, "Reklam botları"]].map(([k, l]) =>
   h("button", { class: on === k ? "on" : "", onclick: () => pick(k) }, l)));
-function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "notgir") unnoted = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
+function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "notgir") unnoted = null; if (k === "karaliste") blacklisted = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
 let logs = null, logQuery = "", logMore = false, logShow = "";
 const LOG_SHOW = {  // sekmenin alt filtreleri; reklam botlarının hepsi banlı, orada gerekmez
   normal: [["banned", "Banlı"], ["unbanned", "Banı açılan"], ["timeout", "Timeout"], ["deleted", "Silinen mesaj"], ["review", "İnceleme"]],
@@ -1090,6 +1104,36 @@ async function loadLogs(skip) {
     logs = skip ? logs.concat(page100.filter(v => !seen.has(v.user_id))) : page100; logMore = page100.length === 100;
     if (page === "kayit") render();
   } catch (e) { toast(e.message, true); }
+}
+let blacklisted = null, pulling = "";  // pulling: kicklog'dan yenilenirken düğmede yazan
+async function loadBlacklisted() {
+  try { blacklisted = await api("/api/watchlist"); if (page === "karaliste") render(); } catch (e) { toast(e.message, true); }
+}
+async function pullBlacklisted(names) {
+  const errors = [];
+  for (const [i, name] of names.entries()) {
+    pulling = `Yenileniyor ${i + 1}/${names.length}`; if (page === "karaliste") render();
+    try { errors.push(...(await api("/api/profile", { name })).errors); } catch (e) { errors.push(e.message); }
+  }
+  pulling = ""; await loadBlacklisted();
+  if (errors.length) toast(errors[0], true);
+}
+function blacklistedEl(p) {
+  const remove = async () => {
+    if (!confirm(`${p.username} kara listeden çıkarılsın mı?`)) return;
+    try { await api("/api/watchlist", { name: p.username, on: false }); } catch (e) { return toast(e.message, true); }
+    loadBlacklisted();
+  };
+  return h("div", { class: "log-user" },
+    h("div", { class: "log-row" }, h("div", { class: "row", style: "grid-column:1/-1" },
+      h("a", { class: "name grow", href: "#profil", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(null, p.username); } }, p.username),
+      h("button", { class: "btn small", "aria-label": p.username + ": kara listeden çıkar", onclick: remove }, "Çıkar")),
+      p.note && h("div", { class: "text" }, "Not: " + p.note),
+      !p.messages.length && h("div", { class: "text" }, "Bilinen mesajı yok.")),
+    p.messages.map(m => { const d = new Date(m.at * 1000); return h("div", { class: "log-row" },
+      h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
+      h("div", { class: "head" }, h("span", { class: "meta" }, m.channel), m.deleted && h("span", { class: "act delete" }, "silinmiş")),
+      h("div", { class: "text" }, msgText(m))); }));
 }
 let unnoted = null;  // Not gir satırları (hazır öğeler): panel yeniden çizilince yazılmakta olan notlar kaybolmaz
 async function loadUnnoted() {

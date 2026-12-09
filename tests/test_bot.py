@@ -790,6 +790,17 @@ class Handle(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.note({"name": "a b", "note": "x"})
 
+    def test_watchlist(self, llm, kick):
+        db.import_messages([(f"w{i}", 95, "Takipli", f"mesaj {i}", False, float(i), None, None) for i in range(12)])
+        for name in ("Takipli", "takipli", "Mesajsiz"):                    # aynı ad ikinci kez eklenmez
+            archive.set_watched(name, True)
+        out = panel.watchlist()
+        self.assertEqual([(p["username"], len(p["messages"])) for p in out], [("Takipli", 10), ("Mesajsiz", 0)])
+        self.assertEqual((out[0]["messages"][0]["content"], out[0]["messages"][0]["channel"]), ("mesaj 11", "test"))
+        panel.ROUTES["/api/watchlist"]({"name": "@TAKIPLI", "on": False})
+        self.assertEqual(archive.watchlist(), ["Mesajsiz"])
+        archive.set_watched("Mesajsiz", False)
+
     def test_unnoted(self, llm, kick):
         for uid, name, rule, detail in [(1, "Elle", "mod", "Charasy attı"), (2, "Cross", "panel", "cross ban, kaynak: x"), (3, "Reklam", "bot", "bonus"),
                                         (4, "Reklam2", "panel", "cross ban (reklam botu), kaynak: x"), (5, "Takip", "takip", ""), (6, "Acilan", "mod", "")]:
