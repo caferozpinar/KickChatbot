@@ -19,6 +19,7 @@ _SCHEMA = """
     CREATE TABLE IF NOT EXISTS suspects(user_id INTEGER PRIMARY KEY, username TEXT, info TEXT, at REAL, clean INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS scans(channel TEXT, name TEXT, me TEXT, PRIMARY KEY(channel, name));
     CREATE TABLE IF NOT EXISTS notes(username TEXT PRIMARY KEY, note TEXT, at REAL);
+    CREATE TABLE IF NOT EXISTS watchlist(username TEXT PRIMARY KEY COLLATE NOCASE, at REAL);
 """
 
 
@@ -80,6 +81,19 @@ def set_note(name, note):
         _q("INSERT OR REPLACE INTO notes VALUES(?,?,?)", name.lower(), note, time.time())
     else:
         _q("DELETE FROM notes WHERE username=?", name.lower())
+
+
+def watchlist():
+    """Kara listedeki adlar, son eklenen başta.
+    shortcut: notlar gibi ada bağlı, kişi adını değiştirirse yeni adı elle eklenir."""
+    return [r["username"] for r in _q("SELECT username FROM watchlist ORDER BY at DESC")]
+
+
+def set_watched(name, on):
+    if on:
+        _q("INSERT OR IGNORE INTO watchlist VALUES(?,?)", name, time.time())
+    else:
+        _q("DELETE FROM watchlist WHERE username=?", name)
 
 
 def with_notes(rows):

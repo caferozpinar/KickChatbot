@@ -105,6 +105,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   şüpheli takip banları hariç); not yazılınca ya da ban açılınca kişi listeden çıkar.
   Sayfa açılınca reklam botu olduğu belli olanlara (reklam kalıbı, birden çok hesabın yazdığı aynı hazır mesaj ya da hiç
   mesajı olmayan düşük seviyeli eski hesap) "Reklam botu (otomatik)" notu yazılır; en çok 10 mesajı olanlara bakılır.
+- **Kara liste:** takip etmek istediğin kullanıcı adlarını ekle; bütün kanallardaki son 10 mesajları tek sayfada görünür.
+  Yalnızca takip, ceza yok. Botun açık olmadığı kanallar için **Kicklog'dan yenile**. Liste yalnızca bu bilgisayardadır.
 - **Kullanıcı geçmişi:** bir kullanıcı adı yaz (ya da Kullanıcılar'da Detay'a bas): bütün kanallardaki mesajları,
   silinen mesajları ve hangi kanalda kimden ban/timeout yediği görünür. Mesaj geçmişi bulunan her kanalın altında iki
   düğme var: **Mesaj geçmişi** o kanaldaki mesajlarını, **Moderasyon geçmişi** ban, timeout ve silmeleri ilgili
