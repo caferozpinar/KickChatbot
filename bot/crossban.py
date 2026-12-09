@@ -62,6 +62,21 @@ def _uids(rows):
     return {r["username"].lower(): r["user_id"] for r in rows if r["user_id"]}
 
 
+def fill_ids(rows):
+    """Kick numarası olmayan kayıtlar (kicklog'da o kanalda mesajı yok) moderasyon kanallarının kendi chat kaydından
+    tamamlanır ve kaydedilir; numara olmadan kişinin o kanaldaki banı görülmez."""
+    missing = {r["username"].lower() for r in rows if not r["user_id"]} - set(_uids(rows))
+    for slug in slugs():
+        if not missing:
+            break
+        for name, uid in _in(slug, lambda: db.user_ids(missing)).items():
+            archive._q("UPDATE cross SET user_id=? WHERE lower(username)=? AND user_id IS NULL", uid, name)
+            missing.discard(name)
+            for r in rows:
+                if r["username"].lower() == name:
+                    r["user_id"] = uid
+
+
 def banned_here(rows):
     """Seçili kanalda banlı olanların adları (küçük harf); seçili kanal izleme modundaysa None (sayfa her şeyi gösterir).
     Kaynak kanalın kendi kaydı: botun/panelin attığı, canlıyken görülen ve kicklog'dan eşitlenen banlar."""
@@ -86,6 +101,7 @@ def view():
     (banını biz açtıysak kapalı kalır), o kanalda banlı olan açık kayıtlar kapanmış görünür. Yalnızca gösterim; kayıtların
     kendisi değişmez. banned_in, freed, known_bot: Kapananlar'ın alt sekmeleri için, hepsi yerel kayıttan."""
     rows = items()
+    fill_ids(rows)
     here, uids, bots = banned_here(rows), _uids(rows), archive.bot_names()
     banned, freed = _ours()
     silent = {r["username"].lower() for r in rows} - {r["username"].lower() for r in rows if r["messages"]}
@@ -321,7 +337,9 @@ def _lookup(todo):
 def _sync_ours():
     """Moderasyon kanallarının kicklog'daki kalıcı banları, listedeki kişiler için o kanalın kaydına yazılır: başka
     moderatörün elle attığı ya da bot kapalıyken atılan banlar da bilinsin, açılanlar açılmış sayılsın."""
-    uids = _uids(items())
+    rows = items()
+    fill_ids(rows)
+    uids = _uids(rows)
     ours = [(c["slug"].lower(), c["chatroom_id"]) for c in ROOT["channels"] if c["chatroom_id"] and not _in(c["slug"].lower(), lambda: CFG["watch"])]
     JOB.update(what="sync", done=0, total=len(ours))
     for slug, room in ours:

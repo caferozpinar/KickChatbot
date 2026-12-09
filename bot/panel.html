@@ -959,7 +959,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       input.value = ""; pullBlacklisted([name]);
     };
     const input = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adı", "aria-label": "Kara listeye eklenecek kullanıcı adı", onkeydown: e => e.key === "Enter" && add() });
-    return [...head("Kara liste", "Takip ettiğin kişilerin bütün kanallardaki son 10 mesajı, son yazan başta. Yalnızca takip: kimseye ceza verilmez. Botun açık olmadığı kanallardaki yeni mesajlar için Kicklog'dan yenile."),
+    return [...head("Kara liste", "Takip ettiğin kişiler, son yazan başta. Oka basınca bütün kanallardaki son 10 mesajı açılır. Yalnızca takip: kimseye ceza verilmez. Botun açık olmadığı kanallardaki yeni mesajlar için Kicklog'dan yenile."),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, input), h("button", { class: "btn primary", disabled: !!pulling, onclick: add }, "Ekle"),
         h("button", { class: "btn", disabled: !!pulling || !blacklisted.length, onclick: () => pullBlacklisted(blacklisted.map(p => p.username)) }, pulling || "Kicklog'dan yenile"))),
       blacklisted.length ? h("section", { class: "card log" }, blacklisted.map(blacklistedEl)) : h("div", { class: "empty" }, "Listede kimse yok.")];
@@ -1105,6 +1105,7 @@ async function loadLogs(skip) {
     if (page === "kayit") render();
   } catch (e) { toast(e.message, true); }
 }
+const blackOpen = new Set();  // mesajları açık kişiler: panel yeniden çizilince kapanmasın
 let blacklisted = null, pulling = "";  // pulling: kicklog'dan yenilenirken düğmede yazan
 async function loadBlacklisted() {
   try { blacklisted = await api("/api/watchlist"); if (page === "karaliste") render(); } catch (e) { toast(e.message, true); }
@@ -1124,16 +1125,20 @@ function blacklistedEl(p) {
     try { await api("/api/watchlist", { name: p.username, on: false }); } catch (e) { return toast(e.message, true); }
     loadBlacklisted();
   };
+  const last = p.messages[0], past = h("div", { class: "past" }, p.messages.map(m => { const d = new Date(m.at * 1000); return h("div", { class: "log-row" },
+    h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
+    h("div", { class: "head" }, h("span", { class: "meta" }, m.channel), m.deleted && h("span", { class: "act delete" }, "silinmiş")),
+    h("div", { class: "text" }, msgText(m))); }));
+  const show = on => { arrow.textContent = on ? "▾" : "▸"; arrow.setAttribute("aria-expanded", on); past.hidden = !on; };
+  const arrow = h("button", { class: "arrow", title: "Mesajları", "aria-label": p.username + ": mesajları", onclick: () => {
+    const on = !blackOpen.has(p.username); on ? blackOpen.add(p.username) : blackOpen.delete(p.username); show(on); } });
+  show(blackOpen.has(p.username));
   return h("div", { class: "log-user" },
-    h("div", { class: "log-row" }, h("div", { class: "row", style: "grid-column:1/-1" },
-      h("a", { class: "name grow", href: "#profil", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(null, p.username); } }, p.username),
+    h("div", { class: "log-row" }, h("div", { class: "row", style: "grid-column:1/-1" }, last && arrow,
+      h("a", { class: "name", href: "#profil", title: "Kullanıcının detayları", onclick: e => { e.preventDefault(); openUser(null, p.username); } }, p.username),
+      h("span", { class: "meta grow" }, last ? `son mesaj: ${new Date(last.at * 1000).toLocaleString("tr-TR")} · ${last.channel}` : "bilinen mesajı yok"),
       h("button", { class: "btn small", "aria-label": p.username + ": kara listeden çıkar", onclick: remove }, "Çıkar")),
-      p.note && h("div", { class: "text" }, "Not: " + p.note),
-      !p.messages.length && h("div", { class: "text" }, "Bilinen mesajı yok.")),
-    p.messages.map(m => { const d = new Date(m.at * 1000); return h("div", { class: "log-row" },
-      h("div", { class: "when" }, d.toLocaleDateString("tr-TR"), h("br"), d.toLocaleTimeString("tr-TR")),
-      h("div", { class: "head" }, h("span", { class: "meta" }, m.channel), m.deleted && h("span", { class: "act delete" }, "silinmiş")),
-      h("div", { class: "text" }, msgText(m))); }));
+      p.note && h("div", { class: "meta", style: "grid-column:1/-1" }, "Not: " + p.note)), past);
 }
 let unnoted = null;  // Not gir satırları (hazır öğeler): panel yeniden çizilince yazılmakta olan notlar kaybolmaz
 async function loadUnnoted() {

@@ -580,6 +580,11 @@ class Handle(unittest.TestCase):
         crossban.act({"action": "reclassify"})
         self.assertEqual((crossban._item("w:elle")["kind"], crossban._item("w:elle")["hit"]), ("bot", crossban.MANUAL))  # geri alınmadı
         archive._q("DELETE FROM cross WHERE id='w:elle'")
+        crossban.add("w", "Numarasiz", None, 1, "m", [])                     # kicklog'da o kanalda mesajı yok, kendi chatimizde yazmış
+        db.import_messages([("n1", 406, "NUMARASIZ", "selam", False, 1.0, None, None)]); db.set_status(406, "ban")
+        self.assertTrue(next(i for i in crossban.view()["items"] if i["id"] == "w:numarasiz")["here"])
+        self.assertEqual(crossban._item("w:numarasiz")["user_id"], 406)                # kaydedildi
+        archive._q("DELETE FROM cross WHERE id='w:numarasiz'")
         # Kanala özel ban: yalnızca seçili kanal; kayıt banlandı olur, banlı olmadığı kanalın görünümünde yeniden açık görünür
         crossban.add("w", "Yerel", 405, 1, "m", [])
         with mock.patch.object(crossban, "kick") as k:
