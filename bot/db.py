@@ -313,6 +313,12 @@ def banned():
                   AND user_id IN (SELECT user_id FROM status WHERE state = 'ban')""")
 
 
+def user_ids(names):
+    """Bu kanalda yazmış adların (küçük harf) kimlikleri: {ad: kimlik}."""
+    return {r["n"]: r["user_id"] for r in _q("SELECT lower(username) n, user_id FROM messages WHERE lower(username) IN (SELECT value FROM json_each(?))",
+                                              json.dumps(sorted(names)))}
+
+
 def known_user(name):
     """find_user gibi; mesajı yoksa kayıtlarda (ör. hiç yazmadan banlanmış) aranır."""
     return find_user(name) or next((dict(r) for r in _q("SELECT user_id, username FROM violations WHERE username=? COLLATE NOCASE ORDER BY id DESC LIMIT 1", name)), None)
