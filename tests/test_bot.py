@@ -769,6 +769,13 @@ class Handle(unittest.TestCase):
             self.assertIn("bakılamadı", db.violations(1)[0]["detail"])
             self.assertIn("silinemedi", db.violations(1)[0]["detail"])
             kick.delete.side_effect = None
+            hist.side_effect, hist.return_value = None, [{"id": "n", "user_id": 607, "username": "u607", "content": "abi selam", "channel": "baska"}]
+            st = moderation.kicklog.stats
+            st.return_value = {"permanent": 0}                           # takipte bakıldı: başka kanalda normal mesajı var, banı yok
+            moderation.handle({**event("@u607 Hoş geldin!", uid=500, mid="g7"), "sender": {"user_id": 500, "username": "BotRix", "identity": {"badges": [{"type": "moderator"}]}}})
+            self.assertTrue(archive.suspect(607)["clean"])
+            moderation.handle(event("geldim", uid=607, mid="s8"))         # ilk mesajı silinmez
+            self.assertNotIn(mock.call("s8"), kick.delete.call_args_list)
         archive._q("DELETE FROM notes")
 
     def test_kicklog_false_empty(self, llm, kick):

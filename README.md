@@ -46,7 +46,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   bulunan mesajlar kanıt olarak kaydedilir. "Takip karşılaması" açıksa BotRix gibi bir botun yeni takipçiye yazdığı
   karşılama mesajından (`@{kullanıcı} hoş geldin!` gibi) takipçinin adı alınır ve geçmişi aynı şekilde taranır.
   "Şüpheli hesapların ilk mesajını sil ve incele" açıksa Kick seviyesi eşikte ya da altında (varsayılan 3) olan yeni
-  takipçi banlanmaz, takibe alınır (Kayıtlar, **Şüpheli takip**). Moderasyon kanallarından birine ilk mesajını yazınca
+  takipçi banlanmaz, takibe alınır (Kayıtlar, **Şüpheli takip**). Takip anında Kicklog'a bakılır: başka kanallarda
+  reklamsız mesajı var ve ban kaydı yoksa temiz sayılır, ilk mesajı silinmez. Değilse moderasyon kanallarından birine ilk mesajını yazınca
   mesaj önce silinir, sonra bakılır: mesajı ya da başka kanallardaki mesajları reklam kalıbına uyuyorsa veya bilinen
   reklam botlarının hazır mesajıyla aynıysa ban, değilse İnceleme. **Temiz, kapat** denen hesap listeden çıkar. Kanala
   ilk kez yazan, rozeti olmayan düşük seviyeli hesaplara da uygulanır. Kicklog'un mesaj araması çalışmıyorsa panelin
