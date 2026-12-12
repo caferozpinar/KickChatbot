@@ -71,6 +71,8 @@ class Rules(unittest.TestCase):
             self.assertTrue(self.hit(hit, "salvobet", "sensitive"), hit)
         self.assertIsNone(self.hit("salvo bet", "salvobet", "anywhere"))
         self.assertIsNone(self.hit("salvo diye bir bet", "salvobet", "sensitive"))
+        self.assertTrue(self.hit("in-le-me sesi", "inleme", "sensitive"))
+        self.assertIsNone(self.hit("müzik dinleme", "inleme", "sensitive"))       # sözcüğün ortasından başlamaz
         for clean in ("sık kafalı", "şık"):  # mesajdaki Türkçe harf başka harfin yerine sayılmaz
             self.assertIsNone(self.hit(clean, "sik"), clean)
 

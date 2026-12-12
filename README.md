@@ -26,7 +26,7 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde, hassas) ve cezayı
   (standart, yalnızca sil, doğrudan timeout, doğrudan ban; kelimeye özel süreyle) ayrı seçebilirsin. Standart ceza
   ayarladığın ihlalde timeout, sonrakinde ban atar. Hassas, boşluk, rakam ve işaretleri atıp arar (`salvo bet`,
-  `s-a-l-vo|bet` -> `salvobet`); yalnızca uzun, özel kelimeler için. `şeftali` yazman yeterli:
+  `s-a-l-vo|bet` -> `salvobet`), bir sözcüğün başından başlar (`inleme` yasaksa `dinleme` serbest); yalnızca uzun, özel kelimeler için. `şeftali` yazman yeterli:
   `seftali`, `ŞEFTAAALİ`, `ş e f t a l i`, `seftal1` de yakalanır. Benzer harfle yazım da yakalanır: aksanlı
   (`ø`, `ó`), Kiril/Yunan benzerleri (`о`, `α`) ve süslü yazı tipleri (`ｏ`, `𝐨`) düz harf sayılır; Türkçe harfler olduğu gibi kalır. Birden çok kelimelik kalıplar da türevleriyle
   kelime kelime eşleşir: `yarrak kafalı` yasaksa `yarrrrak kafalı` yakalanır, tek başına `yarrak` yakalanmaz.

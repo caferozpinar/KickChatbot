@@ -314,7 +314,7 @@ const MATCH_HELP = {
   exact: "Kelime tam olarak yazıldığı gibi aranır; yalnızca büyük/küçük harf fark etmez. \"oç\" yasaksa \"oc\", \"o ç\", \"oçç\" ve \"oçlar\" serbest kalır.",
   variants: "Kelime ayrı bir sözcük olarak aranır, ama kaçamak yazımlar da yakalanır: harf uzatma (\"oççç\"), Türkçe harfsiz yazım (\"seftali\"), boşluklu (\"ş e f t a l i\") ve rakamlı (\"seftal1\"). Ekli hâller (\"oçlar\") yakalanmaz.",
   anywhere: "Türevleriyle aynı, ayrıca başka bir sözcüğün içinde geçse bile yakalar (\"koç\" içindeki \"oç\" gibi). Kısa kelimelerde masum mesajları da vurabilir.",
-  sensitive: "Her yerde gibi, ayrıca harf dışındaki her şeyi (boşluk, rakam, işaret) atıp arar: \"salvo bet\", \"s-a-l-vo|bet\", \"salv0´bett\" hepsi \"salvobet\" olur. Yalnızca uzun ve özel kelimeler için (reklam sitesi adı gibi); kısa kelimede kelimeler arası harfleri birleştirip masum mesajları vurur.",
+  sensitive: "Her yerde gibi, ayrıca harf dışındaki her şeyi (boşluk, rakam, işaret) atıp arar: \"salvo bet\", \"s-a-l-vo|bet\", \"salv0´bett\" hepsi \"salvobet\" olur. Bir sözcüğün başından başlamalı: \"inleme\" yasaksa \"dinleme\" serbest. Yalnızca uzun ve özel kelimeler için (reklam sitesi adı gibi); kısa kelimede kelimeler arası harfleri birleştirip masum mesajları vurur.",
 };
 const ACTION_NAMES = { standard: "Standart ceza", delete: "Yalnızca sil", timeout: "Doğrudan timeout", ban: "Doğrudan ban" };
 const ACTION_HELP = {

@@ -1,5 +1,5 @@
 """Saf kural fonksiyonları: ağ ve veritabanı yok, hepsi test edilebilir."""
-import difflib, functools, re, unicodedata
+import difflib, functools, itertools, re, unicodedata
 
 _EMOTE = re.compile(r"\[emote:\d+:[^\]]*\]")
 _MENTION = re.compile(r"@\w+")
@@ -46,10 +46,13 @@ def _matcher(word, match):
         pattern = re.compile(r"(?<!\w)" + re.escape(_lower(word)) + r"(?!\w)")
         return lambda text: (m := pattern.search(_lower(_EMOTE.sub(" ", text)))) and m.group()
     pattern = re.compile(_pattern(word))
-    if match == "sensitive":  # harf dışındaki her şey atılır: 'salvo bet', 's-a-l-vo|bet', 'ѕalv0´bet' -> 'salvobet'
-        squash = lambda text: _REPEAT.sub(r"\1", re.sub(r"[\W\d_]+", "", normalize(text)))
-        pattern = re.compile(_pattern(squash(word)))
-        return lambda text: (m := pattern.search(squash(text))) and m.group()
+    if match == "sensitive":  # harf dışındaki her şey atılır ('salvo bet', 's-a-l-vo|bet' -> 'salvobet'), ama bir sözcüğün başından başlar ('dinleme' 'inleme' sayılmaz)
+        pattern = re.compile("".join(map(_pattern, _WORD.findall(normalize(word)))))
+        def find(text):
+            ws = _WORD.findall(normalize(text))
+            joined, starts = "".join(ws), itertools.accumulate(map(len, ws), initial=0)
+            return next((m.group() for i in starts if (m := pattern.match(joined, i))), None)
+        return find
     if match == "anywhere":  # başka kelimenin içinde de
         return lambda text: (m := pattern.search(normalize(text))) and m.group()
     # variants: kalıptaki her kelime mesajda art arda gelen kelimelerle tek tek eşleşir ('yarrak kafalı' <- 'yarrrrak kafalı')
