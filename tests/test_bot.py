@@ -21,7 +21,8 @@ TEST_CFG = {
     "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "bağırma"},
     "llm": {"enabled": True, "url": "http://localhost:11434", "model": "m", "context_messages": 5,
             "dry_run": True, "examples": ""},
-    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}]},
+    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}],
+                      "adaptive": False, "busy_gap_minutes": 2, "busy_per_minute": 20},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
     "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "follow_check": False, "follow_max_level": 3,
              "groups": [{"text": t, "active": True} for t in ("google arat", "deneme bonus", "@ yayın açtı gel", "kapalı kalıp")],
@@ -155,6 +156,9 @@ class Rules(unittest.TestCase):
         self.assertIsNone(announcer.pick([90, 95], 100, 20, 40))       # hepsi çok yeni
         self.assertEqual(announcer.pick([90, 75], 100, 20, 40), 1)     # yalnızca biri min'i geçti
         self.assertEqual(announcer.pick([50, 75, 70], 100, 20, 40), 0)  # süresi dolan öne geçer
+        c = {"adaptive": True, "gap_minutes": 10, "busy_gap_minutes": 2, "busy_per_minute": 20}
+        self.assertEqual([announcer.gap(c, r) / 60 for r in (0, 10, 20, 50)], [10, 6, 2, 2])  # sessizde normal, yoğunlaştıkça kısalır
+        self.assertEqual(announcer.gap({**c, "adaptive": False}, 50), 600)
 
     def test_with_emotes(self):
         t = {"KEKW": 1, "mrdoshdosh1": 2}
@@ -415,6 +419,11 @@ class Handle(unittest.TestCase):
         moderation.handle(event("elma", uid=52))          # test kanalında yasak
         self.assertEqual(seen, [("llm", "b", "m"), ("ban", "test", 52)])
         self.assertEqual([v["user_id"] for v in db.violations(9)], [52])  # kayıt da kendi kanalının defterinde
+
+    def test_chat_rate(self, llm, kick):
+        for i in range(10):
+            db.add_message(f"r{i}", 70 + i, "u", "selam", exempt=i < 2)
+        self.assertEqual(db.rate(), 8 / 5)                                   # muaflar (bot, moderatör) sayılmaz
 
     def test_chat_window(self, llm, kick):
         moderation.handle(event("merhaba", uid=60, mid="w1"))

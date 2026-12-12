@@ -83,6 +83,8 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
 - **Etiket:** biri seni `@nick` ile etiketlerse son mesajlar inceleme listesine düşer.
 - **Komutlar:** biri `!abone` gibi bir komut yazınca bot onu etiketleyerek ayarladığın cevabı yazar.
 - **Duyurular:** yalnızca yayın açıkken, rastgele sırayla, ayarladığın aralıklarla chate yazılır; istediğin duyuruyu kutusunu kaldırıp kapatabilirsin.
+  **Chat yoğunluğu** açıksa son 5 dakikadaki mesaj sayısına göre sıklaşır: chat sessizken normal aralık, ayarladığın
+  dakikadaki mesaj sayısında ve üstünde yoğun aralık, arasında orantılı.
 - **Cross ban:** reklam botu gibi her yerden atılması gerekenler için. "Cross ban'e katıl" açık olan kanallarda chat
   penceresindeki ban menüsünden ya da İnceleme'den **Cross ban** seçilince kullanıcı katılan bütün kanallarda kalıcı
   banlanır. Normal ban, timeout ve silme yalnızca o kanalda kalır. Reklam botları ayarındaki **Reklam botu banlarını otomatik cross

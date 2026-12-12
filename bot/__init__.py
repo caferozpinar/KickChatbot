@@ -38,7 +38,8 @@ DEFAULT = {
     "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "lütfen büyük harfle yazma."},
     "llm": {"enabled": False, "url": "http://localhost:11434", "model": "gemma4:e2b", "context_messages": 5,
             "dry_run": True, "examples": ""},
-    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": []},
+    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [],
+                      "adaptive": False, "busy_gap_minutes": 2, "busy_per_minute": 20},  # adaptive: chat yoğunlaştıkça aralık gap'ten busy_gap'e iner
     "spam": {"enabled": False, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5,
              "warning": "lütfen aynı mesajı tekrar tekrar yazma, spam yapma."},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": []},
@@ -57,7 +58,8 @@ SHAPE = {
     "caps": {"enabled": True, "streak": 1, "min_letters": 1, "timeout_minutes": 1, "warning": ""},
     "llm": {"enabled": False, "url": "", "model": "", "context_messages": 1,
             "dry_run": True, "examples": ""},
-    "announcements": {"enabled": True, "gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}]},
+    "announcements": {"enabled": True, "gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}],
+                      "adaptive": False, "busy_gap_minutes": 1, "busy_per_minute": 1},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "window_minutes": 1, "warning": ""},
     "commands": {"enabled": True, "cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
     "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}],
@@ -109,6 +111,8 @@ def validate(cfg):
         raise ValueError(f"Seçili kanal ('{cfg['channel']}') kanal listesinde yok")
     cfg["running"] = [s for s in dict.fromkeys(r.lower() for r in cfg["running"]) if s in slugs]  # kaldırılan kanal düşer
     a = cfg["announcements"]
+    if a["adaptive"] and a["busy_gap_minutes"] > a["gap_minutes"]:
+        raise ValueError("Duyuru: yoğun chatteki aralık, normal aralıktan uzun olamaz")
     if a["repeat_min_minutes"] > a["repeat_max_minutes"]:
         raise ValueError("Duyuru tekrar süresinde en az, en çoktan büyük olamaz")
     if cfg["spam"]["similarity_percent"] > 100:

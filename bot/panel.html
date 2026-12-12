@@ -361,7 +361,7 @@ const XFER = [
   ["Büyük harf", [["caps.enabled", "Açık/kapalı"], ["caps.streak", "Art arda kaç mesaj"], ["caps.min_letters", "En az harf"], ["caps.timeout_minutes", "Timeout süresi"], ["caps.warning", "Uyarı mesajı"]]],
   ["Spam koruması", [["spam.enabled", "Açık/kapalı"], ["spam.similarity_percent", "Benzerlik yüzdesi"], ["spam.repeat_count", "Kaç tekrarda timeout"], ["spam.min_words", "En az kelime"], ["spam.timeout_minutes", "Timeout süresi"], ["spam.window_minutes", "Kaç dakikaya bakılır"], ["spam.warning", "Uyarı mesajı"]]],
   ["Reklam botları", [["bots.enabled", "Açık/kapalı"], ["bots.templates", "Örnek cümleler"], ["bots.groups", "Kelime grupları"], ["bots.similarity_percent", "Benzerlik yüzdesi"], ["bots.max_messages", "İlk kaç mesajda ban"], ["bots.history_check", "Geçmiş tarama"], ["bots.network", "Reklam botu ağı"], ["bots.auto_cross", "Otomatik cross ban"], ["bots.welcome_enabled", "Takip karşılaması açık/kapalı"], ["bots.welcome_sender", "Karşılama mesajını atan hesap"], ["bots.welcome_text", "Karşılama mesajı"]]],
-  ["Duyurular", [["announcements.enabled", "Açık/kapalı"], ["announcements.messages", "Duyuru metinleri"], ["announcements.gap_minutes", "Duyurular arası süre"], ["announcements.repeat_min_minutes", "Tekrar en az"], ["announcements.repeat_max_minutes", "Tekrar en çok"]]],
+  ["Duyurular", [["announcements.enabled", "Açık/kapalı"], ["announcements.messages", "Duyuru metinleri"], ["announcements.gap_minutes", "Duyurular arası süre"], ["announcements.repeat_min_minutes", "Tekrar en az"], ["announcements.repeat_max_minutes", "Tekrar en çok"], ["announcements.adaptive", "Yoğunluğa göre"], ["announcements.busy_gap_minutes", "Yoğun chatte aralık"], ["announcements.busy_per_minute", "Yoğun chat sınırı"]]],
   ["Komutlar", [["commands.enabled", "Açık/kapalı"], ["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"]]],
   ["Geçici moderatörler", [["helpers.enabled", "Açık/kapalı"], ["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
   ["Yapay zekâ", [["llm.enabled", "Açık/kapalı"], ["llm.url", "Ollama adresi", true], ["llm.model", "Model"], ["llm.context_messages", "Bağlam mesaj sayısı"], ["llm.dry_run", "Yazdırma modu"], ["llm.examples", "Örnekler"]]],
@@ -759,7 +759,12 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       card("Zamanlama", h("div", { class: "grid" },
         num("announcements.gap_minutes", "İki duyuru arası (dk)"),
         num("announcements.repeat_min_minutes", "Aynı duyuru en erken (dk)", "Bu süre dolmadan aynı duyuru tekrar atılmaz."),
-        num("announcements.repeat_max_minutes", "Aynı duyuru en geç (dk)", "Bu süre dolunca o duyuru öne alınır.")))];
+        num("announcements.repeat_max_minutes", "Aynı duyuru en geç (dk)", "Bu süre dolunca o duyuru öne alınır."))),
+      card("Chat yoğunluğu",
+        toggle("announcements.adaptive", "Sıklığı chat yoğunluğuna göre ayarla", "Son 5 dakikadaki mesajlara bakılır (bot ve moderatörler sayılmaz). Chat sessizken duyurular yukarıdaki \"İki duyuru arası\" sürede, yoğunlaştıkça daha sık atılır. Aynı duyurunun tekrar süreleri yine geçerli."),
+        h("div", { class: "grid", style: "margin-top:12px" },
+          num("announcements.busy_per_minute", "Yoğun chat: dakikada mesaj", "Bu sayıya ve üstüne çıkınca en sık aralık kullanılır; arasında süre orantılı kısalır."),
+          num("announcements.busy_gap_minutes", "Yoğun chatte iki duyuru arası (dk)", "\"İki duyuru arası\"ndan kısa olmalı.")))];
   },
   komut() {
     const list = cfg.commands.items;
