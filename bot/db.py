@@ -97,6 +97,13 @@ def mark_deleted(mid):
     _q("UPDATE messages SET deleted=1 WHERE id=?", mid)
 
 
+def rate(minutes=5):
+    """Son dakikalarda dakika başına düşen mesaj; muaf olanlar (bot, moderatör) sayılmaz."""
+    rows = _q("SELECT COUNT(*) n FROM (SELECT at, exempt, imported FROM messages ORDER BY rowid DESC LIMIT 2000) WHERE at > ? AND exempt=0 AND imported=0",
+              time.time() - minutes * 60)
+    return rows[0]["n"] / minutes
+
+
 def feed(after=0, n=150):
     """Chat penceresi: 'after' sırasından sonraki mesajlar, eskiden yeniye; after 0 ise son n mesaj.
     deleted: silinme bilgisi sonradan gelebilir, son 300 mesajdan silinenlerin id'leri de döner."""

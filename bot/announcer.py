@@ -1,7 +1,7 @@
 """Yayın açıkken duyuruları rastgele sırayla, tekrar aralığı sınırlarıyla atar. Her kanalın kendi duyuruları ve takvimi vardır."""
 import random, time, traceback
 
-from . import CFG, CURRENT, STATE, channel, kick, slugs
+from . import CFG, CURRENT, STATE, channel, db, kick, slugs
 
 
 def pick(last, now, rmin, rmax):
@@ -9,6 +9,14 @@ def pick(last, now, rmin, rmax):
     overdue = [i for i, t in enumerate(last) if now - t >= rmax]
     ready = overdue or [i for i, t in enumerate(last) if now - t >= rmin]
     return random.choice(ready) if ready else None
+
+
+def gap(c, rate):
+    """İki duyuru arası saniye. Yoğunluğa göre açıksa dakikada 0 mesajda normal aralık, busy_per_minute ve üstünde yoğun aralık, arası doğrusal."""
+    if not c["adaptive"]:
+        return c["gap_minutes"] * 60
+    k = min(rate / c["busy_per_minute"], 1)
+    return (c["gap_minutes"] - k * (c["gap_minutes"] - c["busy_gap_minutes"])) * 60
 
 
 def turn(last, on, mode):
@@ -30,17 +38,19 @@ def turn(last, on, mode):
     except Exception as e:  # ağ hatasında bir sonraki turda tekrar dene
         STATE["error"] = f"{time.strftime('%H:%M')} duyuru: {e}"
         traceback.print_exc()
-    return c["gap_minutes"] * 60 if on else 10
 
 
 def run():
-    last, wake = {}, {}  # kanal -> {duyuru metni: son atılma}; kanal -> (sonraki tur zamanı, o turdaki (çalışıyor, mod))
+    last, wake = {}, {}  # kanal -> {duyuru metni: son atılma}; kanal -> (son tur zamanı, o turdaki (çalışıyor, mod))
     while True:
         for slug in slugs():
             CURRENT.set(slug)
             key = (STATE["running"] and channel() is not None and not CFG["watch"] and CFG["announcements"]["enabled"], STATE["announce"])  # izlenen kanala ve kapalı modülde duyuru atılmaz
             at, was = wake.get(slug, (0, None))
-            # Başlat'a basılınca ya da duyuru modu değişince turun bitmesi beklenmez
-            if time.time() >= at or was != key:
-                wake[slug] = (time.time() + turn(last.setdefault(slug, {}), *key), key)
+            # Bekleme her saniye yeniden hesaplanır: chat yoğunlaşınca uzun bekleme kısalır. Başlat'a basılınca ya da mod değişince beklenmez
+            a = CFG["announcements"]
+            wait = gap(a, db.rate() if a["adaptive"] else 0) if key[0] else 10
+            if time.time() >= at + wait or was != key:
+                turn(last.setdefault(slug, {}), *key)
+                wake[slug] = (time.time(), key)
         time.sleep(1)
