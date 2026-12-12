@@ -64,7 +64,7 @@ SHAPE = {
              "follow_check": False, "follow_max_level": 1},
     "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
 }
-_CHOICES = {"match": ("exact", "variants", "anywhere"),          # birebir / türevleriyle / her yerde
+_CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive"),  # birebir / türevleriyle / her yerde / hassas
             "action": ("standard", "delete", "timeout", "ban"),
             "do": ("delete", "timeout", "ban")}  # geçici moderatör komutunun işlemi   # standart / yalnızca sil / doğrudan timeout / doğrudan ban
 _LIMITS = {"examples": 20000, "text": 500, "url": 200, "response": 450, "warning": 450, "trigger": 30}  # metin uzunluk sınırları (varsayılan 100)
