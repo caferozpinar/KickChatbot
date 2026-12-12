@@ -747,7 +747,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       card("Gönderim",
         h("div", { class: "tabs" }, Object.entries(MODES).map(([k, l]) => h("button", { class: status.announce === k ? "on" : "",
           onclick: async () => { try { await api("/api/announce", { mode: k }); await poll(); render(); } catch (e) { toast(e.message, true); } } }, l))),
-        h("p", { class: "hint", style: "margin:0" }, "Otomatik: yalnızca yayın açıkken atılır. Başlat: yayın durumu algılanmasa ya da yayın kapalı olsa da atılır. Durdur: hiç atılmaz. Bot durdurulmuşsa (üstteki Durdur) duyuru da atılmaz. Bu seçim uygulama kapanınca Otomatik'e döner.")),
+        h("p", { class: "hint", style: "margin:0" }, "Otomatik: yalnızca yayın açıkken atılır. Başlat: yayın durumu algılanmasa ya da yayın kapalı olsa da atılır. Durdur: hiç atılmaz. Bot durdurulmuşsa (üstteki Durdur) duyuru da atılmaz. Seçim uygulama kapanıp açılınca da kalır.")),
       card("Mesajlar",
         list.length ? list.map((m, i) => {
           return h("div", { class: "row", style: "margin-bottom:12px;align-items:flex-start" },

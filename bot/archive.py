@@ -20,6 +20,7 @@ _SCHEMA = """
     CREATE TABLE IF NOT EXISTS scans(channel TEXT, name TEXT, me TEXT, PRIMARY KEY(channel, name));
     CREATE TABLE IF NOT EXISTS notes(username TEXT PRIMARY KEY, note TEXT, at REAL);
     CREATE TABLE IF NOT EXISTS watchlist(username TEXT PRIMARY KEY COLLATE NOCASE, at REAL);
+    CREATE TABLE IF NOT EXISTS announce(channel TEXT PRIMARY KEY, mode TEXT);
 """
 
 
@@ -87,6 +88,13 @@ def watchlist():
     """Kara listedeki adlar, son eklenen başta.
     shortcut: notlar gibi ada bağlı, kişi adını değiştirirse yeni adı elle eklenir."""
     return [r["username"] for r in _q("SELECT username FROM watchlist ORDER BY at DESC")]
+
+
+def announce_mode(channel, mode=None):
+    """Kanalın duyuru modu (auto, on, off): uygulama kapanıp açılınca da kalır. mode verilirse kaydeder."""
+    if mode:
+        _q("INSERT OR REPLACE INTO announce VALUES(?,?)", channel, mode)
+    return next((r["mode"] for r in _q("SELECT mode FROM announce WHERE channel=?", channel)), "auto")
 
 
 def set_watched(name, on):

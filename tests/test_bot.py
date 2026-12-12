@@ -420,6 +420,12 @@ class Handle(unittest.TestCase):
         self.assertEqual(seen, [("llm", "b", "m"), ("ban", "test", 52)])
         self.assertEqual([v["user_id"] for v in db.violations(9)], [52])  # kayıt da kendi kanalının defterinde
 
+    def test_announce_mode_kept(self, llm, kick):
+        archive._q("DELETE FROM announce")
+        self.assertEqual(archive.announce_mode("a"), "auto")
+        panel.announce({"mode": "off"})
+        self.assertEqual((STATE["announce"], archive.announce_mode(bot.current())), ("off", "off"))  # uygulama yeniden açılınca okunur
+
     def test_chat_rate(self, llm, kick):
         for i in range(10):
             db.add_message(f"r{i}", 70 + i, "u", "selam", exempt=i < 2)
