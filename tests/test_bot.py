@@ -67,6 +67,10 @@ class Rules(unittest.TestCase):
         for hit in ("sik kafalı", "s1k"):
             self.assertTrue(self.hit(hit, "sik"), hit)
         self.assertTrue(self.hit("GÖÖÖT", "göt", "anywhere"))
+        for hit in ("googlede salvo bet var", "s-a-l-vo-bet yazın", "salvo|bett", "ѕalv0´bet", "ƽalvobet't", "sаl vo bet"):
+            self.assertTrue(self.hit(hit, "salvobet", "sensitive"), hit)
+        self.assertIsNone(self.hit("salvo bet", "salvobet", "anywhere"))
+        self.assertIsNone(self.hit("salvo diye bir bet", "salvobet", "sensitive"))
         for clean in ("sık kafalı", "şık"):  # mesajdaki Türkçe harf başka harfin yerine sayılmaz
             self.assertIsNone(self.hit(clean, "sik"), clean)
 

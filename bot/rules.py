@@ -11,7 +11,7 @@ _LEET = str.maketrans("013457$", "oieasts")  # rakamla yazım: 'seftal1' -> 'sef
 # Benzer harfle yazım: 'øc', 'óç', 'оç' (Kiril о), 'ｏç' (geniş), '𝐨ç' (kalın) -> 'oç'. Türkçe harfler olduğu gibi kalır.
 _LOOK = {"ø": "o", "ð": "d", "đ": "d", "ł": "l", "ß": "s", "æ": "a", "œ": "o", "ħ": "h", "ŧ": "t",
          "а": "a", "в": "b", "е": "e", "ё": "e", "з": "3", "и": "u", "к": "k", "м": "m", "н": "h", "о": "o", "п": "n", "р": "p",
-         "с": "c", "т": "t", "у": "y", "х": "x", "ш": "w", "ь": "b", "і": "i", "ј": "j", "ѕ": "s",
+         "с": "c", "т": "t", "ƽ": "s", "у": "y", "х": "x", "ш": "w", "ь": "b", "і": "i", "ј": "j", "ѕ": "s",
          "α": "a", "β": "b", "γ": "y", "δ": "d", "ε": "e", "η": "n", "ι": "i", "κ": "k", "μ": "u", "ν": "v", "ο": "o", "π": "n",
          "ρ": "p", "σ": "o", "ς": "c", "τ": "t", "υ": "u", "χ": "x", "ω": "w"}
 for _c in map(chr, [*range(0xC0, 0x250), *range(0x370, 0x500), *range(0xFF01, 0xFF5F), *range(0x1D400, 0x1D800)]):
@@ -46,6 +46,10 @@ def _matcher(word, match):
         pattern = re.compile(r"(?<!\w)" + re.escape(_lower(word)) + r"(?!\w)")
         return lambda text: (m := pattern.search(_lower(_EMOTE.sub(" ", text)))) and m.group()
     pattern = re.compile(_pattern(word))
+    if match == "sensitive":  # harf dışındaki her şey atılır: 'salvo bet', 's-a-l-vo|bet', 'ѕalv0´bet' -> 'salvobet'
+        squash = lambda text: _REPEAT.sub(r"\1", re.sub(r"[\W\d_]+", "", normalize(text)))
+        pattern = re.compile(_pattern(squash(word)))
+        return lambda text: (m := pattern.search(squash(text))) and m.group()
     if match == "anywhere":  # başka kelimenin içinde de
         return lambda text: (m := pattern.search(normalize(text))) and m.group()
     # variants: kalıptaki her kelime mesajda art arda gelen kelimelerle tek tek eşleşir ('yarrak kafalı' <- 'yarrrrak kafalı')

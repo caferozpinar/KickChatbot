@@ -309,11 +309,12 @@ const head = (title, lead) => [h("h1", null, title), h("p", { class: "lead" }, l
 
 // ---- yasaklı kelime seçenekleri
 const BADGE_NAMES = { broadcaster: "Yayıncı", moderator: "Moderatör", vip: "VIP", og: "OG", subscriber: "Abone", founder: "Kurucu" };
-const MATCH_NAMES = { exact: "Birebir", variants: "Türevleriyle", anywhere: "Her yerde" };
+const MATCH_NAMES = { exact: "Birebir", variants: "Türevleriyle", anywhere: "Her yerde", sensitive: "Hassas" };
 const MATCH_HELP = {
   exact: "Kelime tam olarak yazıldığı gibi aranır; yalnızca büyük/küçük harf fark etmez. \"oç\" yasaksa \"oc\", \"o ç\", \"oçç\" ve \"oçlar\" serbest kalır.",
   variants: "Kelime ayrı bir sözcük olarak aranır, ama kaçamak yazımlar da yakalanır: harf uzatma (\"oççç\"), Türkçe harfsiz yazım (\"seftali\"), boşluklu (\"ş e f t a l i\") ve rakamlı (\"seftal1\"). Ekli hâller (\"oçlar\") yakalanmaz.",
   anywhere: "Türevleriyle aynı, ayrıca başka bir sözcüğün içinde geçse bile yakalar (\"koç\" içindeki \"oç\" gibi). Kısa kelimelerde masum mesajları da vurabilir.",
+  sensitive: "Her yerde gibi, ayrıca harf dışındaki her şeyi (boşluk, rakam, işaret) atıp arar: \"salvo bet\", \"s-a-l-vo|bet\", \"salv0´bett\" hepsi \"salvobet\" olur. Yalnızca uzun ve özel kelimeler için (reklam sitesi adı gibi); kısa kelimede kelimeler arası harfleri birleştirip masum mesajları vurur.",
 };
 const ACTION_NAMES = { standard: "Standart ceza", delete: "Yalnızca sil", timeout: "Doğrudan timeout", ban: "Doğrudan ban" };
 const ACTION_HELP = {
@@ -596,7 +597,7 @@ const VIEWS = {
       return parts.join(" · ");
     };
     const allowed = cfg.blacklist.allowed;
-    const risky = w => w.match === "anywhere" && w.action === "ban";
+    const risky = w => (w.match === "anywhere" || w.match === "sensitive") && w.action === "ban";
     return [
       ...head("Yasaklı kelimeler", "Yakalanan mesaj silinir. Her kelime için nasıl aranacağını ve ne ceza verileceğini seçebilirsin; seçmezsen standart ayarlar geçerlidir."),
       card(null, toggle("blacklist.enabled", "Yasaklı kelimeleri uygula", "Kapalıyken kelimeler aranmaz, kimse ceza almaz."),

@@ -23,9 +23,10 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   mesajın yanındaki ↪ ile o mesaja cevap yazılır (× ya da Esc iptal eder). Mesajdaki `@ad` etiketine tıklayınca
   etiketlenen kişinin geçmişi açılır (ör. Botrix'in karşıladığı yeni takipçi).
 
-- **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde) ve cezayı
+- **Yasaklı kelime:** mesajı siler. Her kelime için eşleşme türünü (birebir, türevleriyle, her yerde, hassas) ve cezayı
   (standart, yalnızca sil, doğrudan timeout, doğrudan ban; kelimeye özel süreyle) ayrı seçebilirsin. Standart ceza
-  ayarladığın ihlalde timeout, sonrakinde ban atar. `şeftali` yazman yeterli:
+  ayarladığın ihlalde timeout, sonrakinde ban atar. Hassas, boşluk, rakam ve işaretleri atıp arar (`salvo bet`,
+  `s-a-l-vo|bet` -> `salvobet`); yalnızca uzun, özel kelimeler için. `şeftali` yazman yeterli:
   `seftali`, `ŞEFTAAALİ`, `ş e f t a l i`, `seftal1` de yakalanır. Benzer harfle yazım da yakalanır: aksanlı
   (`ø`, `ó`), Kiril/Yunan benzerleri (`о`, `α`) ve süslü yazı tipleri (`ｏ`, `𝐨`) düz harf sayılır; Türkçe harfler olduğu gibi kalır. Birden çok kelimelik kalıplar da türevleriyle
   kelime kelime eşleşir: `yarrak kafalı` yasaksa `yarrrrak kafalı` yakalanır, tek başına `yarrak` yakalanmaz.
