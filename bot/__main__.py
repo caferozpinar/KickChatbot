@@ -74,7 +74,7 @@ def main():
         for slug, m in listener.messages(rooms):
             print(slug, m["sender"]["username"], [b["type"] for b in m["sender"]["identity"]["badges"]], m["content"], flush=True)
     elif cmd == "run":
-        from . import announcer, autostart, moderation, panel, update
+        from . import announcer, archive, autostart, moderation, panel, update
         url = f"http://localhost:{panel.PORT}"
         waits = 20 if "--restarted" in sys.argv else 0  # güncellemeden sonra eski süreç kapanana kadar bekle
         while True:
@@ -94,6 +94,7 @@ def main():
         for slug in slugs():  # kurulumu biten kanallar açılışta kendiliğinden başlar
             CURRENT.set(slug)
             STATE["running"] = slug in ROOT["running"] and bool(channel()["chatroom_id"])
+            STATE["announce"] = archive.announce_mode(slug)
         CURRENT.set(selected())
         moderation.resume_scans()
         threading.Thread(target=announcer.run, daemon=True).start()

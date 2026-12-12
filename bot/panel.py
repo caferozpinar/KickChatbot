@@ -430,7 +430,7 @@ def announce(body):
     """Duyuru modu: auto (yayın durumuna göre) | on (yayın kapalıyken de) | off (hiç)."""
     if body["mode"] not in ("auto", "on", "off"):
         raise ValueError("Geçersiz duyuru modu")
-    STATE["announce"] = body["mode"]
+    STATE["announce"] = archive.announce_mode(CURRENT.get(), body["mode"])
 
 
 _bye = None
