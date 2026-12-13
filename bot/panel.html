@@ -826,7 +826,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; render(); } } });
     // Filtre: tıkla -> olanlar (yeşil), bir daha -> olmayanlar (kırmızı), bir daha -> kapalı. Seçilenlerin hepsi birden sağlanmalı.
     const filter = h("div", { class: "tabs wrap", style: "margin:10px 0 0" }, [["banned", "Şu an banlı"], ["timeout", "Şu an timeout'ta"], ["bans", "Ban yemiş"],
-      ["unbanned", "Banı açılmış"], ["timeouts", "Timeout yemiş"], ["deleted", "Mesajı silinmiş"], ["strikes", "İhlal sayacı olan"]].map(([k, l]) => {
+      ["unbanned", "Banı açılmış"], ["timeouts", "Timeout yemiş"], ["deleted", "Mesajı silinmiş"], ["strikes", "İhlal sayacı olan"], ["suspect", "Şüpheli hesap"]].map(([k, l]) => {
         const on = userFilter.includes(k), neg = userFilter.includes("-" + k);
         return h("button", { class: on ? "on" : neg ? "neg" : "", title: "Tıkla: olanlar / olmayanlar / kapalı", onclick: () => {
           userFilter = userFilter.filter(f => f.replace("-", "") !== k).concat(on ? ["-" + k] : neg ? [] : [k]); users = null; render(); } },
@@ -846,7 +846,8 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", null, "Durum"), h("th", { class: "n", title: "Silinen mesaj sayısı" }, "Silinen"), h("th", { class: "n" }, "Timeout"),
           h("th", { class: "n" }, "Ban"), h("th", { class: "n" }, "İhlal sayacı"), h("th", null, "Son olay"), h("th", null, ""))),
         h("tbody", null, users.flatMap(u => [h("tr", null,
-          h("td", { title: u.username }, h("b", null, u.username), u.user_note && h("div", { class: "hint", style: "white-space:pre-wrap;overflow-wrap:anywhere" }, "Not: " + u.user_note)), h("td", null, state(u)),
+          h("td", { title: u.username }, h("b", null, u.username), u.user_note && h("div", { class: "hint", style: "white-space:pre-wrap;overflow-wrap:anywhere" }, "Not: " + u.user_note)), h("td", null, state(u),
+            u.suspect ? h("span", { class: "act", style: "margin-left:6px", title: "Düşük seviyeli yeni takipçi olarak şüpheli takibe alındı" }, "Şüpheli") : null),
           num(u.deleted), num(u.timeouts, true), num(u.bans, true), num(u.strikes),
           h("td", { class: "hint" }, when(u.last)),
           h("td", { style: "white-space:nowrap;text-align:right" },
