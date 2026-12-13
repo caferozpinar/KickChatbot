@@ -420,9 +420,11 @@ class Handle(unittest.TestCase):
         self.assertEqual(seen, [("llm", "b", "m"), ("ban", "test", 52)])
         self.assertEqual([v["user_id"] for v in db.violations(9)], [52])  # kayıt da kendi kanalının defterinde
 
-    def test_users_skip_watch_only(self, llm, kick):
+    def test_users_suspect(self, llm, kick):
         db.log(77, "Izlenen", "takip", 0, "izleme", "seviye 2", [])
-        self.assertNotIn("Izlenen", [u["username"] for u in db.users()])     # yalnızca takibe alınmış: aksiyon yok
+        db.log(78, "Normal", "blacklist", 1, "delete", "x", [])
+        self.assertEqual([u["username"] for u in db.users(kinds=["suspect"])], ["Izlenen"])
+        self.assertEqual([u["username"] for u in db.users(kinds=["-suspect"])], ["Normal"])
 
     def test_announce_mode_kept(self, llm, kick):
         archive._q("DELETE FROM announce")
