@@ -228,7 +228,7 @@ BOT = "(rule = 'bot' OR COALESCE(detail, '') LIKE 'cross ban (reklam botu)%')"  
 def users(name="", kinds=(), bots=False):
     """Kullanıcı başına özet: kaç mesajı silindi, kaç timeout ve ban yedi, güncel ihlal sayacı. En son olay başta.
     kinds: USER_FILTERS anahtarları, hepsi birden (ve) sağlanmalı; başında '-' olan sağlanmamalı. bots: bütün kayıtları
-    reklam botu olanlar, değilse diğerleri."""
+    reklam botu olanlar, değilse diğerleri. Şüpheli takibe alınma (izleme) aksiyon değildir, listeye sokmaz."""
     where = " AND ".join(f"{'NOT ' if k[0] == '-' else ''}COALESCE(({USER_FILTERS[k.lstrip('-')]}), 0)" for k in kinds if k) or "1"
     decay()
     return _q(f"""SELECT * FROM (
@@ -240,7 +240,7 @@ def users(name="", kinds=(), bots=False):
                COALESCE((SELECT c.count FROM counters c WHERE c.user_id = v.user_id AND c.rule = 'blacklist'), 0) strikes,
                (SELECT s.state FROM status s WHERE s.user_id = v.user_id) state,
                (SELECT s.until FROM status s WHERE s.user_id = v.user_id) until
-        FROM violations v GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\' AND (SUM(NOT {BOT}) = 0) = ?
+        FROM violations v WHERE v.action != 'izleme' GROUP BY v.user_id HAVING MAX(v.username) LIKE ? ESCAPE '\\' AND (SUM(NOT {BOT}) = 0) = ?
         ) WHERE {where} ORDER BY last DESC LIMIT 500""", _like(name), bool(bots))
 
 
