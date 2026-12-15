@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dikkat</title>
+<style>
+:root {
+  --bg: #0b0e0f; --panel: #14181a; --raised: #1b2023; --line: #262d31; --text: #e8ecee; --muted: #8b979d;
+  --accent: #53fc18; --accent-ink: #062100; --danger: #ff5f5f; --warn: #ffb84d; --radius: 10px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+button { font: inherit; color: inherit; }
+a { color: var(--muted); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 18px 20px 60px; }
+h1 { margin: 0 0 4px; font-size: 22px; }
+.hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; max-width: 80ch; }
+.btn { border: 1px solid var(--line); background: var(--raised); padding: 6px 13px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.btn.ban { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+.btn.ban.sure { background: var(--danger); color: #fff; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 18px; }
+.job { color: var(--muted); font-size: 13px; } .job.err { color: var(--warn); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs button { border: 0; background: none; padding: 8px 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.tabs b { font-variant-numeric: tabular-nums; margin-left: 6px; }
+.tabs.sub button { padding: 5px 12px; font-size: 13px; }
+.tools { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.list { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.item { border-top: 1px solid var(--line); padding: 10px 14px; }
+.item:first-child { border-top: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.name { font-weight: 700; font-size: 15px; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; }
+.name:hover { text-decoration: underline; }
+.meta { color: var(--muted); font-size: 13px; }
+.hit { font-size: 12px; color: var(--warn); border: 1px solid; border-radius: 99px; padding: 0 8px; }
+.hit.banned { color: var(--danger); } .hit.freed { color: var(--accent); }
+.arrow { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; margin: 0 -8px 0 -6px; }
+.one { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .one img { height: 18px; vertical-align: middle; }
+#q { width: 100%; max-width: 360px; margin-bottom: 12px; padding: 7px 11px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+.note { font-size: 12px; color: var(--muted); }
+.note.err { color: var(--warn); }
+.btns { display: flex; gap: 6px; margin-left: auto; }
+.msgs { margin: 6px 0 0; }
+.msg { display: flex; gap: 12px; padding: 2px 0; }
+.msg .t { flex: none; width: 92px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.msg .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+a.mention { color: inherit; font-weight: 600; }
+.msg img { height: 20px; vertical-align: middle; }
+.msg.gone .m { color: var(--muted); text-decoration: line-through; }
+.none { color: var(--muted); font-size: 13px; font-style: italic; }
+.empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 7px 14px; border-radius: 8px; }
+.toast.err { border-left-color: var(--danger); }
+@media (max-width: 640px) { .btns { margin-left: 0; width: 100%; } .btns .btn { flex: 1; } }
+.why { font-size: 12px; color: var(--warn); border: 1px solid; border-radius: 99px; padding: 0 8px; margin-left: 6px; white-space: nowrap; }
+.ch { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; }
+.item.card { border-left: 3px solid var(--warn); }
+.item.done { opacity: .45; }
+.btns .btn { padding: 3px 10px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><span class="job" id="state">Yükleniyor…</span></div>
+  <div class="list" id="list"></div>
+  <div class="empty" id="empty">Henüz Dikkat'e düşen mesaj yok.</div>
+</div>
+<script>
+// Dikkat (deneysel): riskli görünen mesajlar. Bot burada aksiyon almaz; karar moderatörün.
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+  return j;
+}
+function toast(text, err) {
+  const t = h("div", { class: "toast" + (err ? " err" : "") }, text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3000);
+}
+const full = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const profile = name => parent.openUser ? parent.openUser(null, name) : open("/profile?name=" + encodeURIComponent(name));
+// @etiket tıklanınca etiketlenen kişinin geçmişi açılır.
+const content = text => text.split(/(\[emote:\d+:[^\]]*\]|@\w+)/).map(t => {
+  const e = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
+  if (e) return h("img", { src: `https://files.kick.com/emotes/${e[1]}/fullsize`, alt: e[2], title: e[2], loading: "lazy" });
+  return /^@\w+$/.test(t) ? h("a", { class: "mention", href: "#", title: "Etiketlenen kişinin geçmişi", onclick: ev => { ev.preventDefault(); profile(t.slice(1)); } }, t) : t;
+});
+const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+const KEEP = 300;
+let after = 0, many = false;
+const cards = new Map();  // toplu yüklenme / emoji spamı kartı: aynı kart yerinde güncellenir
+
+async function act(a, body, row, done) {
+  try {
+    const r = await api(...body);
+    toast(r && r.dry ? "Yazdırma modu: işlem yapılmadı, yalnızca kaydedildi" : done);
+    if (row) row.classList.add("done");
+  } catch (e) { toast(e.message, true); }
+}
+function alertRow(a) {
+  const ch = a.ch, row = h("div", { class: "item" });
+  const btns = h("div", { class: "btns" },
+    h("button", { class: "btn", title: "Bu mesaj sorun değil: model bunu öğrenir", onclick: () => act(a, ["/api/dikkat/label", { ch, message_id: a.message_id, label: "0" }], row, "Öğretildi: risksiz") }, "✗ risksiz"),
+    h("button", { class: "btn", title: "Bu mesaj gerçekten riskli: model bunu öğrenir", onclick: () => act(a, ["/api/dikkat/label", { ch, message_id: a.message_id, label: "R" }], null, "Öğretildi: riskli") }, "⚠ riskli"),
+    h("button", { class: "btn", onclick: () => act(a, ["/api/chat", { ch, action: "delete", message_id: a.message_id }], row, "Mesaj silindi") }, "Sil"),
+    h("button", { class: "btn ban", onclick: () => act(a, ["/api/chat", { ch, action: "timeout", user_id: a.user_id, minutes: 5 }], row, "5 dk timeout atıldı") }, "TO 5 dk"));
+  row.append(h("div", { class: "head" }, h("span", { class: "meta" }, clock(a.at)), many ? h("span", { class: "ch" }, ch) : null,
+      h("button", { class: "name", onclick: () => profile(a.username) }, a.username),
+      ...a.why.map(w => h("span", { class: "why" }, w)), btns),
+    h("div", { class: "msgs" }, h("div", { class: "msg" }, h("span", { class: "m" }, content(a.content || "")))));
+  return row;
+}
+function cardText(a) {
+  const mins = Math.max(1, Math.round((a.last - a.start) / 60));
+  return a.kind === "pile" ? `Toplu yüklenme · ${a.words.join(", ")} · ${a.users} kişi / ${mins} dk`
+    : `Emoji spamı · ${a.username} · ${a.n} emoji / ${Math.max(1, Math.round(a.last - a.start))} sn`;
+}
+function cardRow(a) {
+  const text = h("b", null, cardText(a));
+  return h("div", { class: "item card" }, h("div", { class: "head" }, h("span", { class: "meta" }, clock(a.at)), many ? h("span", { class: "ch" }, a.ch) : null, text));
+}
+async function tick() {
+  try {
+    const d = await api("/api/dikkat?after=" + after);
+    many = d.enabled.length > 1;
+    const waiting = Object.entries(d.channels).filter(([, s]) => s !== "hazır").map(([k]) => k);
+    $("state").textContent = !d.enabled.length ? "Dikkat hiçbir kanalda açık değil. Üstteki ayardan bu kanal için açabilirsin."
+      : !d.labels ? "Model yok: etiket dosyası (dikkat-etiketler.json) bulunamadı, Dikkat çalışmıyor."
+      : d.model !== "hazır" ? "Model hazırlanıyor…"
+      : `Açık: ${d.enabled.join(", ")}` + (waiting.length ? ` · geçmiş okunuyor: ${waiting.join(", ")}` : "") + " · 5 dakikada yaklaşık bütçe kadar mesaj düşer";
+    const list = $("list");
+    for (const a of d.alerts) {
+      after = Math.max(after, a.seq);
+      if (a.card) {
+        const old = cards.get(a.card);
+        if (old && old.isConnected) { old.querySelector("b").textContent = cardText(a); continue; }
+        const row = cardRow(a); cards.set(a.card, row); list.prepend(row);
+      } else list.prepend(alertRow(a));
+    }
+    while (list.childElementCount > KEEP) list.lastChild.remove();
+    $("empty").hidden = list.childElementCount > 0;
+  } catch (e) { $("state").textContent = "Bağlantı yok: " + e.message; }
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>

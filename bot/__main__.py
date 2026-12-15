@@ -41,7 +41,7 @@ BACKLOG = 200  # sırada bu kadar mesaj birikince panelde uyarı
 
 
 def _worker(work):
-    from . import moderation
+    from . import dikkat, moderation
     warned = False
     while True:
         slug, m = work.get()
@@ -60,6 +60,11 @@ def _worker(work):
         except Exception as e:  # tek bir mesajdaki hata botu düşürmesin
             STATE["error"] = f"{time.strftime('%H:%M')} aksiyon: {e}"
             traceback.print_exc()
+        if "_event" not in m and channel() is not None:
+            try:  # deneysel Dikkat: hatası moderasyonu etkilemesin
+                dikkat.feed(slug, m)
+            except Exception:
+                traceback.print_exc()
 
 
 def main():

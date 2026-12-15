@@ -2,13 +2,14 @@
 import http.server, json, os, re, threading, time, urllib.parse
 from pathlib import Path
 
-from . import archive, autostart, crossban, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import archive, autostart, crossban, dikkat, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
 PROFILE = Path(__file__).with_name("profile.html")
 CROSS = Path(__file__).with_name("crossban.html")
 CHAT = Path(__file__).with_name("chat.html")
+DIKKAT = Path(__file__).with_name("dikkat.html")
 
 
 def state():
@@ -289,6 +290,21 @@ def feed(query):
     return db.feed(int(query.get("after", ["0"])[0]))
 
 
+def dikkat_label(body):
+    _use(body["ch"])
+    dikkat.teach(body["ch"], body["message_id"], body["label"])
+
+
+def dikkat_state(query):
+    """Dikkat sekmesi: açık kanallar, model durumu ve son uyarılar."""
+    on = []
+    for c in list(ROOT["channels"]):
+        CURRENT.set(c["slug"].lower())
+        if CFG["dikkat"]["enabled"]:
+            on.append(c["slug"].lower())
+    return {**dikkat.status(), "enabled": on, "alerts": dikkat.alerts(int(query.get("after", ["0"])[0]))}
+
+
 def cross_ban(uid, name, source):
     """Kullanıcıyı cross ban'e katılan bütün kanallarda banlar (kaynak kanal da katılıyor olmalı)."""
     if not CFG["cross_ban"]:
@@ -465,7 +481,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/dikkat/label": dikkat_label, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -491,8 +507,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if _bye and url.path in ("/api/state", "/api/feed"):  # panel yenilendi ya da chat penceresi hâlâ açık: kapanma
             _bye.cancel()
-        if url.path in ("/", "/chat", "/profile", "/crossban"):
-            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
+        if url.path in ("/", "/chat", "/profile", "/crossban", "/dikkat"):
+            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS, "/dikkat": DIKKAT}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -530,6 +546,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, feed(urllib.parse.parse_qs(url.query)))
             except (KeyError, ValueError, IndexError) as e:
                 self._json(400, {"error": str(e) or "Geçersiz istek"})
+        elif url.path == "/api/dikkat":
+            try:
+                self._json(200, dikkat_state(urllib.parse.parse_qs(url.query)))
+            except ValueError:
+                self._json(400, {"error": "Geçersiz istek"})
         elif url.path == "/api/violations":
             self._json(200, violations(urllib.parse.parse_qs(url.query)))
         else:
