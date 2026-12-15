@@ -47,6 +47,7 @@ DEFAULT = {
              "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": [],
              "follow_check": False, "follow_max_level": 3},  # şüpheli hesap: düşük seviyeli
     "helpers": {"enabled": True, "nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
+    "dikkat": {"enabled": False, "budget": 1},  # deneysel Dikkat akışı; budget: 5 dakikada en fazla kaç riskli mesaj
 }
 
 # Ayar dosyasının biçimi. Listelerdeki tek eleman, liste elemanlarının şablonudur.
@@ -65,6 +66,7 @@ SHAPE = {
     "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}],
              "follow_check": False, "follow_max_level": 1},
     "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
+    "dikkat": {"enabled": False, "budget": 1},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive"),  # birebir / türevleriyle / her yerde / hassas
             "action": ("standard", "delete", "timeout", "ban"),
@@ -125,6 +127,8 @@ def validate(cfg):
         raise ValueError("Spam tekrar sayısı 2 ile 50 arasında olmalı")
     if cfg["spam"]["window_minutes"] > 60:
         raise ValueError("Spam süresi en çok 60 dakika olabilir")
+    if not 1 <= cfg["dikkat"]["budget"] <= 10:
+        raise ValueError("Dikkat: 5 dakikada 1 ile 10 arası mesaj olabilir")
     return cfg
 
 

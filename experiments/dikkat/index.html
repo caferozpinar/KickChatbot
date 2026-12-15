@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Dikkat akışı simülasyonu</title>
+<style>
+:root { --bg: #0b0e0f; --panel: #14181a; --line: #262c2f; --text: #e8eaeb; --muted: #8a9499; --accent: #53fc18; --warn: #ffb020; --danger: #ff4d4d; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+button, select, input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; }
+button { cursor: pointer; } button.on { border-color: var(--accent); color: var(--accent); }
+input[type=range] { flex: 1; min-width: 200px; padding: 0; }
+input[type=number] { width: 70px; }
+.clock { font-variant-numeric: tabular-nums; min-width: 70px; }
+.badge { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); }
+.badge.dance { border-color: #b57bff; color: #b57bff; }
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; max-width: 560px; width: 100%; margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.pane { overflow-y: auto; padding: 6px 10px; min-height: 0; }
+#chat { flex: 3; }
+#watch { flex: 2; background: #101415; border-top: 2px solid var(--warn); }
+.title { display: flex; justify-content: space-between; padding: 6px 10px; font-size: 12px; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
+.title b { color: var(--warn); }
+.msg { padding: 3px 4px; line-height: 1.45; overflow-wrap: anywhere; border-left: 3px solid transparent; }
+.msg img { height: 22px; vertical-align: middle; }
+.msg .t { color: var(--muted); font-size: 11px; margin-right: 6px; }
+.msg .u { font-weight: 700; margin-right: 4px; }
+.msg.hit { border-left-color: var(--warn); background: #1b1a12; }
+.msg.del .c { text-decoration: line-through; opacity: .6; }
+.why { display: inline-block; font-size: 10px; font-weight: 700; padding: 0 6px; margin-left: 4px; border-radius: 99px; border: 1px solid var(--warn); color: var(--warn); vertical-align: middle; }
+.why.r { border-color: var(--danger); color: var(--danger); }
+.fb { display: none; margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 99px; background: none; cursor: pointer; }
+.msg:hover .fb { display: inline-block; }
+.fb.no { border: 1px solid var(--accent); color: var(--accent); } .fb.yes { border: 1px solid var(--danger); color: var(--danger); }
+.msg.taught { opacity: .5; }
+details { position: relative; }
+details .box { position: absolute; z-index: 5; right: 0; top: 34px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; width: 380px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
+summary { cursor: pointer; list-style: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+.stats { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <button id="play">▶ Oynat</button>
+  <select id="speed"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>30</option><option>60</option></select><span>x hız</span>
+  <span class="clock" id="clock">--:--:--</span>
+  <input type="range" id="seek" min="0" max="1000" value="0">
+  <span class="badge" id="rate">0 mesaj/dk</span>
+  <span class="badge" id="dance">dans yok</span>
+  <select id="jump"><option value="">Dans anına git…</option></select>
+  <details><summary>Ayarlar</summary><div class="box" id="cfg"></div></details>
+</header>
+<main>
+  <div class="title"><span>Chat</span><span class="stats" id="stats"></span></div>
+  <div class="pane" id="chat"></div>
+  <div class="title"><span><b>Dikkat</b> · risk puanı yüksek mesajlar, toplu yüklenme, emoji spamı, boş etiket, silinenler</span><span id="wcount">0</span></div>
+  <div class="pane" id="watch"></div>
+</main>
+<script>
+const LABELS = { new_messages: "Yeni sayılma: kanalda bundan az mesaj", record: "Sicilli: en az bu kadar silinme/timeout/ban", dance_window: "Dans: son kaç saniyeye bakılır",
+  dance_min: "Dans: dakikada en az mesaj", dance_share: "Dans: yalnızca emoji oranı (%)", spam_emojis: "Emoji spamı: aynı kişiden emoji", spam_seconds: "Emoji spamı: kaç saniyede",
+  common_users: "Sıradan mesaj: kanalda en az kaç kişi yazmış", trend_users: "Sıradan mesaj: son 1 dk'da kaç kişi yazınca",
+  risk: "Risk eşiği (%): bu puan ve üstü Dikkat'e", budget: "5 dakikada en fazla kaç riskli mesaj (0 = sınırsız)", risk_bonus: "Yeni gelen / sicilliyse eşik kaç puan düşsün",
+  pile_users: "Toplu yüklenme: aynı adı kaç kişi (riskli)", pile_seconds: "Toplu yüklenme: kaç saniyede", pile_share: "Toplu yüklenme: o adın geçtiği mesajların riskli oranı (%)" };
+const $ = id => document.getElementById(id);
+const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) e.setAttribute(k, v); e.append(...kids.flat().filter(k => k != null && k !== false)); return e; };
+const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR");
+const color = m => /^#[0-9a-f]{3,8}$/i.test(m.col || "") ? m.col : `hsl(${[...m.u].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 65%)`;
+const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => { const m = t.match(/^\[emote:(\d+):([^\]]*)\]$/); return m ? h("img", { src: `https://files.kick.com/emotes/${m[1]}/fullsize`, alt: m[2], title: m[2], loading: "lazy" }) : t; });
+let D, i = 0, T = 0, playing = false, counts = {}, wn = 0, spams = {}, wtimes = [];
+const KEEP = 250;
+
+function line(m, tags) {
+  const risky = m.why.some(w => w.startsWith("risk")), el = h("div", { class: "msg" + (m.why.length ? " hit" : "") + (m.del ? " del" : "") },
+    h("span", { class: "t" }, clock(m.at)), h("span", { class: "u", style: `color:${color(m)}` }, m.u + ":"), h("span", { class: "c" }, content(m.c)),
+    tags && m.why.map(w => h("span", { class: "why" + (/silindi|sicil|kara liste|risk/.test(w) ? " r" : "") }, w)),
+    m.risk != null && h("button", { class: "fb " + (risky ? "no" : "yes"), title: "Modele öğret, model hemen yeniden eğitilir" }, risky ? "✗ risksiz" : "⚠ riskli"));
+  const b = el.querySelector(".fb");
+  if (b) b.onclick = () => teach(m, risky ? "0" : "R", el);
+  return el;
+}
+async function teach(m, label, el) {  // düzeltme havuza yazılır, model yeniden eğitilir, kalınan yerden devam edilir
+  el.classList.add("taught");
+  const r = await (await fetch("/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: m.c, label }) })).json();
+  const was = playing, t = T; playing = false;
+  await load(Object.fromEntries(Object.keys(D.cfg).map(k => [k, $("c_" + k).value])), t);
+  playing = was;
+  $("stats").textContent = `öğretildi (${label === "0" ? "risksiz" : "riskli"}) · toplam düzeltme ${r.user} · model yeniden eğitildi`;
+}
+function add(pane, el) {
+  const stick = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60;
+  pane.append(el);
+  while (pane.childElementCount > KEEP) pane.firstChild.remove();
+  if (stick) pane.scrollTop = pane.scrollHeight;
+}
+function count(k) { counts[k] = (counts[k] || 0) + 1; $("stats").textContent = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · "); }
+function hit(at) { $("wcount").textContent = ++wn; wtimes.push(at); }
+function spam(m) {  // emoji spamı Dikkat'te tek satır: sürdükçe aynı satır büyür
+  const s = m.spam, text = `emoji spamı · ${s.n} emoji / ${Math.max(1, Math.round(s.last - s.start))} sn`;
+  if (s.new || !spams[s.id]?.isConnected) {
+    spams[s.id] = h("div", { class: "msg hit" }, h("span", { class: "t" }, clock(m.at)), h("span", { class: "u", style: `color:${color(m)}` }, m.u + ":"),
+      h("span", { class: "c" }, content(m.c)), h("span", { class: "why r" }, text));
+    add($("watch"), spams[s.id]); hit(m.at); count("emoji spamı");
+  } else spams[s.id].lastChild.textContent = text;
+}
+function pile(m) {  // toplu yüklenme Dikkat'te tek kart: sürdükçe aynı kart büyür
+  const p = m.pile, text = `toplu yüklenme · ${p.words.join(", ")} · ${p.users} kişi / ${Math.max(1, Math.round((p.last - p.start) / 60))} dk`;
+  if (p.new || !spams["p" + p.id]?.isConnected) {
+    spams["p" + p.id] = h("div", { class: "msg hit" }, h("span", { class: "t" }, clock(m.at)), h("span", { class: "why r" }, text));
+    add($("watch"), spams["p" + p.id]); hit(m.at); count("toplu yüklenme");
+  } else spams["p" + p.id].lastChild.textContent = text;
+}
+function show(m) {
+  const chat = $("chat");
+  if (m.spam) spam(m);
+  if (m.pile) pile(m);
+  if (m.ordinary) count(m.ordinary + " atlandı");
+  add(chat, line(m, true));
+  if (m.why.length) {
+    add($("watch"), line(m, true)); hit(m.at);
+    for (const w of m.why) count(w.replace(/ %?\d+$/, ""));
+  }
+}
+function status() {
+  const m = D.messages[Math.max(0, i - 1)];
+  $("clock").textContent = clock(T);
+  $("seek").value = Math.round(1000 * (T - D.from) / (D.to - D.from));
+  const recent = D.messages.slice(Math.max(0, i - 400), i).filter(x => x.at > T - 60).length;
+  while (wtimes.length && wtimes[0] < T - 60) wtimes.shift();
+  $("rate").textContent = `chat ${recent} mesaj/dk · Dikkat ${wtimes.length}/dk`;
+  const dance = m && m.dance && T - m.at < 30;
+  $("dance").textContent = dance ? "💃 dans algılandı" : "dans yok";
+  $("dance").className = "badge" + (dance ? " dance" : "");
+}
+function seek(t) {
+  T = t; counts = {}; wn = 0; spams = {}; wtimes = [];
+  $("chat").replaceChildren(); $("watch").replaceChildren(); $("wcount").textContent = 0; $("stats").textContent = "";
+  i = D.messages.findIndex(m => m.at >= t); if (i < 0) i = D.messages.length;
+  for (const m of D.messages.slice(Math.max(0, i - 80), i)) show(m);  // biraz geçmiş görünsün
+  status();
+}
+let last = performance.now();
+setInterval(() => {
+  const now = performance.now(), dt = (now - last) / 1000; last = now;
+  if (!playing || !D) return;
+  T += dt * +$("speed").value;
+  while (i < D.messages.length && D.messages[i].at <= T) show(D.messages[i++]);
+  if (i >= D.messages.length) { playing = false; $("play").textContent = "▶ Oynat"; }
+  status();
+}, 100);
+
+async function load(cfg, at) {
+  const q = new URLSearchParams(cfg || {}).toString();
+  D = await (await fetch("/data?" + q)).json();
+  $("cfg").replaceChildren(...Object.entries(D.cfg).flatMap(([k, v]) => [h("label", { for: "c_" + k }, LABELS[k] || k), h("input", { type: "number", id: "c_" + k, min: 1, value: v })]),
+    h("label", { for: "c_skip", style: "grid-column:1/-1" }, "Sicili olsa da Dikkat'e düşmeyecek isimler (virgülle)"),
+    h("textarea", { id: "c_skip", rows: 3, style: "grid-column:1/-1;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px" }, D.skip.join(", ")),
+    h("button", { style: "grid-column:1/-1" }, "Uygula ve baştan yükle"));
+  $("cfg").lastChild.onclick = () => load({ ...Object.fromEntries(Object.keys(D.cfg).map(k => [k, $("c_" + k).value])), skip: $("c_skip").value });
+  const starts = D.messages.filter((m, j) => m.dance && !(D.messages[j - 1] || {}).dance).map(m => m.at)
+    .filter((t, j, a) => !j || t - a[j - 1] > 120);  // 2 dakikadan yakın başlangıçlar tek dans
+  $("jump").replaceChildren(h("option", { value: "" }, `Dans anına git… (${starts.length})`), ...starts.map(t => h("option", { value: t - 20 }, clock(t))));
+  document.title = `Dikkat · ${D.slug} · ${D.messages.length} mesaj`;
+  $("cfg").prepend(h("div", { style: "grid-column:1/-1;color:var(--muted);font-size:12px" }, D.model));
+  seek(at ?? D.from);
+}
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "⏸ Durdur" : "▶ Oynat"; last = performance.now(); };
+$("seek").oninput = e => seek(D.from + (D.to - D.from) * e.target.value / 1000);
+$("jump").onchange = e => { if (e.target.value) seek(+e.target.value); e.target.value = ""; };
+load();
+</script>
+</body>
+</html>

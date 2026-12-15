@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import bot
-from bot import crossban, CFG, CURRENT, DEFAULT, STATE, migrate, announcer, archive, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
+from bot import dikkat, risk, crossban, CFG, CURRENT, DEFAULT, STATE, migrate, announcer, archive, db, kick, kicklog, listener, llm, moderation, panel, rules, validate
 
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
@@ -29,6 +29,7 @@ TEST_CFG = {
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
     "helpers": {"enabled": True, "nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
+    "dikkat": {"enabled": False, "budget": 1},
 }
 
 
@@ -1146,6 +1147,51 @@ class Handle(unittest.TestCase):
         panel.run({"on": False})
         self.assertFalse(STATE["running"])
 
+
+
+class Dikkat(unittest.TestCase):
+    def setUp(self):
+        use_test_config(self)
+        db.init(":memory:")
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        for patch in (mock.patch.object(dikkat, "LABELS", tmp / "etiket.json"), mock.patch.object(dikkat, "SKIP", tmp / "istisna.txt"),
+                      mock.patch.object(dikkat, "retrain"), mock.patch.object(dikkat, "_watch", {}), mock.patch.object(dikkat, "ALERTS", dikkat.collections.deque())):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_rules(self):
+        dikkat.selftest()
+
+    def test_config(self):
+        self.assertEqual(validate(migrate({}))["dikkat"], {"enabled": False, "budget": 1})   # eski ayar dosyası: kapalı başlar
+        with self.assertRaises(ValueError):
+            validate({**migrate({}), "dikkat": {"enabled": True, "budget": 0}})
+
+    def test_teach(self):
+        db.add_message("m1", 5, "ali", "pc parası yavaştan çıkıyo", False)
+        dikkat.teach("test", "m1", "0")
+        self.assertEqual(json.loads(dikkat.LABELS.read_text()), [{"text": "pc parası yavaştan çıkıyo", "label": "0", "src": "test:panel", "by": "user"}])
+        dikkat.retrain.assert_called_once()
+        for mid, label in (("m1", "X"), ("yok", "0")):                       # bilinmeyen etiket, kanalda olmayan mesaj
+            with self.assertRaises(ValueError):
+                dikkat.teach("test", mid, label)
+
+    def test_feed(self):
+        bad, good = ["killian çöpe otur", "salak killian sus"], ["bugün yayın güzel", "kolay gelsin herkese"]
+        m = risk.Model().train([(risk.features(t, dikkat.key(t)[1]), y) for y, ts in ((1, bad), (0, good)) for t in ts * 20], lr=0.1, l2=0)
+        ev = lambda i, t: {"message_id": f"d{i}", "content": t, "broadcaster": {"user_id": 1}, "sender": {"user_id": 10 + i, "username": f"k{i}", "identity": {"badges": []}}}
+        with mock.patch.object(dikkat, "_model", m):
+            dikkat.feed("test", ev(0, "salak killian sus"))            # kapalı: hiçbir şey yapmaz
+            self.assertEqual(dikkat._watch, {})
+            CFG["dikkat"] = {"enabled": True, "budget": 1}
+            with mock.patch.object(dikkat.threading, "Thread") as th:         # ilk mesaj kanal geçmişini okumayı başlatır
+                dikkat.feed("test", ev(1, "salak killian sus"))
+            self.assertEqual(dikkat._watch, {"test": "hazırlanıyor"})
+            dikkat._build(*th.call_args.kwargs["args"])
+            dikkat.feed("test", ev(2, "salak killian otur"))
+            dikkat.feed("test", ev(3, "kolay gelsin herkese"))
+        self.assertEqual([(a["message_id"], a["why"][0][:4]) for a in dikkat.alerts()], [("d2", "risk")])
+        self.assertEqual(len(dikkat.alerts(10 ** 9)), 1)                     # bot yeniden başladı: sayfanın eski sayacı sıfırlanır
 
 
 class Autostart(unittest.TestCase):

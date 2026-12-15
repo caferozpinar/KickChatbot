@@ -123,6 +123,11 @@ duyuru yazan sen görünürsün. Bot senin bilgisayarında çalışır, yönetim
   mesajlar yüklü değilse kicklog'da o tarihten geriye 2023 başına kadar aranır. Kicklog'un resmi bir API'si yok, site değişirse yalnızca botun kendi kayıtları görünür. **Kayıtlar** sayfası seçili kanalda işlem görenleri kişi kişi listeler: yanında son işlem yazar, oka basınca diğer kayıtları açılır. Banlılar, banı açılanlar, timeout'lar ve silinen mesajlar ayrı ayrı süzülebilir. Sekmeyi kişinin güncel durumu belirler (başka moderatörün banladığı bot da notuna ya da Cross ban'deki işaretine göre Reklam botları'ndadır): banı açılan, Reklam botları ve Şüpheli takip'ten çıkıp Normal'e geçer. Şüpheli takip'te kişi takipte, inceleme bekliyor, banlı ya da temiz görünür.
 - **İnceleme:** botun yaptığı her şey kanıt mesajlarıyla kayıtlıdır; oradan mesaj silebilir, timeout ya da ban atabilir,
   cezayı kaldırabilirsin.
+- **Dikkat (deneysel):** kanal başına açılıp kapatılır, varsayılan kapalı. Hızlı akan chatte riskli görünen mesajları
+  (kişiye hakaret, meta, yönlendirme, chat içi kavga) ayrı bir listede gösterir; bot aksiyon almaz. Eşik chat hızına göre
+  yükselir, 5 dakikada yaklaşık ayarlanan sayıda mesaj düşer. Bir ad kısa sürede birçok kişinin riskli mesajında geçerse
+  "toplu yüklenme" kartı açılır. Mesajın yanındaki **✗ risksiz** / **⚠ riskli** ile modele öğretirsin, model hemen
+  yeniden eğitilir. Model, veri klasöründeki `dikkat-etiketler.json` dosyasından öğrenir; dosya yoksa Dikkat çalışmaz.
 - Moderatörler, VIP'ler ve yayın sahibi kurallardan muaftır.
 
 ## Kurulum

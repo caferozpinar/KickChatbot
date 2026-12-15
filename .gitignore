@@ -6,6 +6,7 @@ tokens.json
 emotes.json
 bot*.db*
 *.log
+dikkat-*
 # derleme
 __pycache__/
 build/

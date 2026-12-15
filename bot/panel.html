@@ -189,13 +189,13 @@ const NAV = [
   ["Ana", [["kurulum", "Kurulum"], ["genel", "Genel"]]],
   ["Kurallar", [["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["model", "Yapay zekâ"]]],
   ["Kanal botu", [["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"]]],
-  ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"]]],
+  ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"], ["dikkat", "Dikkat (deneysel)"]]],
   ["Kayıt", [["inceleme", "İnceleme"], ["notgir", "Not gir"], ["kayit", "Kayıtlar"]]],
   ["Diğer", [["aktar", "Ayar aktarma"]]],
 ];
 // Açılıp kapatılabilen modüller: sayfa -> açık/kapalı ayarı. Kapalı modülün sekmesi menüde soluk görünür.
 const MODULES = { kelime: "blacklist.enabled", caps: "caps.enabled", spam: "spam.enabled", bot: "bots.enabled", model: "llm.enabled",
-  duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled" };
+  duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled", dikkat: "dikkat.enabled" };
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu", takip: "Şüpheli takip" };
 const ACTIONS = { unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", izleme: "takibe alındı", sil: "model sildi", serbest: "model serbest bıraktı" };
 let userQuery = "", userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
@@ -365,6 +365,7 @@ const XFER = [
   ["Komutlar", [["commands.enabled", "Açık/kapalı"], ["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"]]],
   ["Geçici moderatörler", [["helpers.enabled", "Açık/kapalı"], ["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
   ["Yapay zekâ", [["llm.enabled", "Açık/kapalı"], ["llm.url", "Ollama adresi", true], ["llm.model", "Model"], ["llm.context_messages", "Bağlam mesaj sayısı"], ["llm.dry_run", "Yazdırma modu"], ["llm.examples", "Örnekler"]]],
+  ["Dikkat (deneysel)", [["dikkat.enabled", "Açık/kapalı"], ["dikkat.budget", "5 dakikada en fazla mesaj"]]],
 ];
 // Birleştirilebilen listeler: aynı öğe (bu alana göre) iki kez eklenmez. Değer listelerinde öğenin kendisi.
 const MERGE_KEY = { "blacklist.words": "word", "announcements.messages": "text", "commands.items": "trigger", "helpers.commands": "trigger", "bots.templates": "text", "bots.groups": "text",
@@ -861,6 +862,13 @@ ${msgs.map(m => "- " + m).join("\n")}`;
   },
   profil() { return [profFrame]; },
   crossban() { return [crossFrame]; },
+  dikkat() {
+    return [...head("Dikkat (deneysel)", "Chat hızlıyken gözden kaçabilecek riskli mesajlar: kişiye hakaret, meta, yönlendirme, chat içi kavga. Bot burada aksiyon almaz, karar senin. " +
+        "Yanlış düşen mesajı \"✗ risksiz\", kaçırılanı \"⚠ riskli\" ile işaretle; model bunu hemen öğrenir. Bu ayar seçili kanala aittir."),
+      card(null, toggle("dikkat.enabled", "Bu kanalda Dikkat'i aç", "Açınca kanal geçmişi okunur, ilk uyarılar birkaç saniye sonra gelir."),
+        h("div", { class: "grid" }, num("dikkat.budget", "5 dakikada en fazla kaç mesaj", "Chat hızlandıkça eşik yükselir, Dikkat bu sayının üstüne pek çıkmaz (1-10)."))),
+      dikkatFrame];
+  },
   aktar() {
     const box = (path, on, onchange) => h("input", { type: "checkbox", checked: on, onchange });
     const pick = (paths, sel, redraw) => XFER.map(([title, fields]) => {
@@ -1024,7 +1032,7 @@ function itemCard(v) {
 }
 
 // ---- çizim ve veri
-let drawn = null;  // en son çizilen sayfa
+let drawn = null, drawnCh = null;  // en son çizilen sayfa ve o sırada seçili kanal
 function render() {
   $("nav").replaceChildren(...NAV.flatMap(([g, pages]) => [h("div", { class: "group" }, g), ...pages.map(([k, l]) => {
     const off = MODULES[k] && !get(MODULES[k]);
@@ -1045,9 +1053,10 @@ function render() {
     ...(status.kicklog_down ? [h("span", { class: "pill bad", title: "Kicklog'un kendi arızası. Bekleyenler düzelince kendiliğinden taranır." },
       "Kicklog araması çalışmıyor" + (status.scans ? ` · ${status.scans} kişi bekliyor` : ""))] : []));
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
-  document.body.classList.toggle("wide", page === "chat" || page === "profil" || page === "crossban");
-  const frame = { chat: chatFrame, profil: profFrame, crossban: crossFrame }[page];
-  if (!(frame && $("main").contains(frame))) {
+  document.body.classList.toggle("wide", page === "chat" || page === "profil" || page === "crossban" || page === "dikkat");
+  const frame = { chat: chatFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
+  if (!(frame && $("main").contains(frame) && (page !== "dikkat" || drawnCh === current()?.slug))) {  // Dikkat'in ayarı kanala ait: kanal değişince yeniden çiz
+    drawnCh = current()?.slug;
     const y = page === drawn ? scrollY : 0;  // aynı sayfa yeniden çizilince (ör. tik atınca) sayfa yukarı atlamasın
     $("main").replaceChildren(...VIEWS[page]().flat(3).filter(Boolean));
     drawn = page; scrollTo(0, y);
@@ -1204,8 +1213,9 @@ function showNotes(notes) {
 // Kullanıcı geçmişi ayrı bir sayfadır (chat penceresi de aynısını açar); çerçeve bir kez oluşturulur, panel yenilenirken yerinde kalır.
 const profFrame = h("iframe", { src: "/profile", class: "profframe", title: "Kullanıcı geçmişi" });
 const crossFrame = h("iframe", { src: "/crossban", class: "profframe", title: "Cross ban" });
+const dikkatFrame = h("iframe", { src: "/dikkat", class: "profframe", title: "Dikkat" });
 // İçeriği kadar uzar: iç içe kaydırma kutusu olmaz, panel sayfası kayar.
-for (const f of [profFrame, crossFrame]) f.addEventListener("load", () => { const d = f.contentDocument; new ResizeObserver(() => f.style.height = d.documentElement.scrollHeight + "px").observe(d.body); });
+for (const f of [profFrame, crossFrame, dikkatFrame]) f.addEventListener("load", () => { const d = f.contentDocument; new ResizeObserver(() => f.style.height = d.documentElement.scrollHeight + "px").observe(d.body); });
 // Mesaj metni: @etiketler tıklanınca o kişinin geçmişi açılır; cevap mesajıysa üstünde cevaplanan mesaj.
 const mentions = text => text.split(/(@\w+)/).map(t => /^@\w+$/.test(t)
   ? h("a", { class: "mention", href: "#kullanici", title: "Etiketlenen kişinin geçmişi", onclick: e => { e.preventDefault(); openUser(null, t.slice(1)); } }, t) : t);
