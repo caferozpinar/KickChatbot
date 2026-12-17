@@ -29,6 +29,10 @@ input[type=text]:focus { border-color: var(--accent); }
 .facts b { color: var(--text); font-size: 16px; margin-right: 5px; } .facts .bad b { color: var(--danger); } .facts .warn b { color: var(--warn); }
 h2 { font-size: 15px; margin: 0 0 10px; }
 .note { color: var(--warn); font-size: 13px; margin-bottom: 12px; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+.acts select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; color: inherit; font: inherit; }
+.btn.danger { color: var(--danger); } .btn.sure { background: var(--danger); color: #fff; border-color: var(--danger); }
+.acts .msg { color: var(--muted); font-size: 13px; }
 .usernote { display: flex; gap: 8px; align-items: flex-start; max-width: 620px; margin: 0 0 22px; }
 .usernote textarea { flex: 1; min-height: 60px; resize: vertical; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; outline: none; }
 .usernote textarea:focus { border-color: var(--accent); }
@@ -228,12 +232,37 @@ function draw() {
       h("span", { class: st.timeouts ? "warn" : "" }, h("b", null, st.timeouts ?? "?"), "timeout"),
       h("span", { class: st.permanent ? "bad" : "" }, h("b", null, st.permanent ?? "?"), "ban"),
       st.active_now ? h("span", { class: "bad" }, h("b", null, st.active_now), "kanalda şu an cezalı") : null),
+    params.get("act") && actsEl(d),
     P.noteEl,
     P.syncing && h("div", { class: "hint" }, "Kayıtlı olanlar gösteriliyor, kicklog.com'dan yenileri getiriliyor…"),
     d.errors.map(e => h("div", { class: "note" }, e + ". Bottaki kayıtlar ve arşiv gösteriliyor, eksik olabilir.")),
     h("h2", null, "Mesaj geçmişi bulunan kanallar"),
     list.length ? h("div", { class: "chs" }, list.map(chEl)) : h("div", { class: "empty" }, "Bu kullanıcının hiçbir kanalda mesajı ya da cezası görünmüyor.")));
   if (P.noteEl.contains(focus)) focus.focus();
+}
+// Panelin Kullanıcı geçmişi sekmesinde: kanalda hiç yazmamış kişi de banlanabilsin (kimliği adından Kick'e sorulur).
+function actsEl(d) {
+  const sel = h("select", { "aria-label": "Kanal" }, d.channels.map(c => h("option", { value: c }, c)));
+  const cur = (() => { try { return window.parent.currentSlug?.()?.toLowerCase(); } catch { return null; } })();  // panelde seçili kanal
+  sel.value = d.channels.includes(cur) ? cur : d.channels[0];
+  const msg = h("span", { class: "msg" });
+  const run = async (action, label) => {
+    msg.textContent = "…";
+    try {
+      const r = await api("/api/chat", { ch: sel.value, action, name: d.name, user_id: d.user_id });
+      msg.textContent = r.cross ? `${label}: ` + [...r.cross.done, ...r.cross.dry.map(s => s + " (yazdırma, uygulanmadı)"), ...r.cross.already.map(s => s + " (zaten banlı)"),
+        ...r.cross.failed.map(f => `${f.slug} (hata: ${f.error})`)].join(", ") : r.dry ? `${sel.value}: yazdırma modu açık, uygulanmadı` : `${sel.value}: ${label} tamam`;
+    } catch (e) { msg.textContent = e.message; }
+  };
+  const sure = (label, action) => {  // iki adımlı: ilk tıklama işaretler, 3 sn içinde ikincisi uygular
+    const b = h("button", { class: "btn danger", onclick: () => {
+      if (b.classList.contains("sure")) { b.classList.remove("sure"); b.textContent = label; return run(action, label); }
+      b.classList.add("sure"); b.textContent = "Emin misin?"; setTimeout(() => { b.classList.remove("sure"); b.textContent = label; }, 3000);
+    } }, label);
+    return b;
+  };
+  return h("div", { class: "acts" }, sel, sure("Ban", "ban"), sure("Cross ban", "crossban"),
+    h("button", { class: "btn", onclick: () => run("unban", "Ceza kaldırma") }, "Cezayı kaldır"), msg);
 }
 // Yalnızca bir kanalın satırını yeniden çizer: sayfa yerinden oynamaz.
 function redraw(ch) {
