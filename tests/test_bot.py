@@ -456,6 +456,17 @@ class Handle(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 panel.chat_action(bad)
         self.assertEqual([v["detail"] for v in db.violations(2)], ["10 dk, chat penceresi", "chat penceresi"])
+        with mock.patch.object(panel.kick, "user_card", return_value={"id": 500, "username": "Yazmayan"}) as card:  # kanalda hiç yazmamış
+            self.assertEqual(panel.chat_action({"ch": "test", "action": "ban", "name": "yazmayan"}), {"dry": True})
+            card.assert_called_once_with("yazmayan")
+            self.assertEqual((db.violations(1)[0]["user_id"], db.violations(1)[0]["username"]), (500, "Yazmayan"))
+            for bad in ({"ch": "test", "action": "ban", "name": "yazmayan", "user_id": 501},   # ad başka kişinin
+                        {"ch": "test", "action": "ban", "name": "a b"}):                       # geçersiz ad
+                with self.assertRaises(ValueError, msg=bad):
+                    panel.chat_action(bad)
+            card.side_effect = RuntimeError("404")
+            with self.assertRaisesRegex(ValueError, "bulunamadı"):
+                panel.chat_action({"ch": "test", "action": "ban", "name": "yok"})
 
     def test_chat_identity_and_send(self, llm, kick):
         ev = event("selam", uid=80, mid="i1")

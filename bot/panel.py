@@ -318,7 +318,8 @@ def _not_watch():
 
 
 def chat_action(body):
-    """Chat penceresinden hızlı aksiyon. Hedef, o kanalın kayıtlı bir mesajı ya da o kanalda yazmış bir kullanıcı olmak zorunda."""
+    """Chat penceresinden ve kullanıcı geçmişinden hızlı aksiyon. Hedef, o kanalın kayıtlı bir mesajı ya da bir kullanıcı:
+    kanalda yazmamışsa name ile verilir, kimliği Kick'ten bulunur."""
     _use(body["ch"])
     act, dry = body["action"], CFG["dry_run"]
     if act == "send":  # senin hesabınla chate mesaj
@@ -338,11 +339,20 @@ def chat_action(body):
         kick.delete(row["id"])
         db.log(row["user_id"], row["username"], "panel", 0, "delete", "chat penceresi", [row])
         return {"dry": dry}
-    uid = int(body["user_id"])
-    last = db.recent(1, uid)
-    if not last:
-        raise ValueError("Kullanıcı bu kanalda yazmamış")
-    name = last[0]["username"]
+    uid = int(body["user_id"]) if body.get("user_id") is not None else None
+    last = db.recent(1, uid) if uid is not None else []
+    if last:
+        name = last[0]["username"]
+    else:  # bu kanalda hiç yazmamış: kimlik adından Kick'e sorulur
+        if not re.fullmatch(r"[\w-]{1,50}", str(body.get("name") or "")):
+            raise ValueError("Kullanıcı bu kanalda yazmamış")
+        try:
+            card = kick.user_card(body["name"])
+        except Exception:
+            raise ValueError(f"{body['name']}: Kick'te bulunamadı")
+        if uid is not None and card["id"] != uid:
+            raise ValueError("Kullanıcı adı ile kimlik uyuşmuyor")
+        uid, name = card["id"], card["username"]
     if act == "timeout":
         minutes = int(body["minutes"])
         if not 1 <= minutes <= 10080:

@@ -430,6 +430,7 @@ async function applyImport() {
 
 // ---- kurulum yardımcıları
 const current = () => cfg.channels.find(c => c.slug.toLowerCase() === cfg.channel.toLowerCase());
+window.currentSlug = () => current()?.slug;  // Kullanıcı geçmişi çerçevesi seçili kanalı buradan okur
 const ready = () => !!(current() && current().chatroom_id);
 // Kanal değişince o kanalın ayarı yüklenir; kaydedilmemiş değişiklik varsa sorulur.
 async function selectChannel(slug) {
@@ -1211,7 +1212,7 @@ function showNotes(notes) {
   }
 }
 // Kullanıcı geçmişi ayrı bir sayfadır (chat penceresi de aynısını açar); çerçeve bir kez oluşturulur, panel yenilenirken yerinde kalır.
-const profFrame = h("iframe", { src: "/profile", class: "profframe", title: "Kullanıcı geçmişi" });
+const profFrame = h("iframe", { src: "/profile?act=1", class: "profframe", title: "Kullanıcı geçmişi" });
 const crossFrame = h("iframe", { src: "/crossban", class: "profframe", title: "Cross ban" });
 const dikkatFrame = h("iframe", { src: "/dikkat", class: "profframe", title: "Dikkat" });
 // İçeriği kadar uzar: iç içe kaydırma kutusu olmaz, panel sayfası kayar.
@@ -1220,7 +1221,7 @@ for (const f of [profFrame, crossFrame, dikkatFrame]) f.addEventListener("load",
 const mentions = text => text.split(/(@\w+)/).map(t => /^@\w+$/.test(t)
   ? h("a", { class: "mention", href: "#kullanici", title: "Etiketlenen kişinin geçmişi", onclick: e => { e.preventDefault(); openUser(null, t.slice(1)); } }, t) : t);
 const msgText = m => [m.reply && h("span", { class: "rep" }, "↪ ", ...mentions("@" + m.reply.username), ": ", m.reply.content), ...mentions(m.content)];
-function openUser(id, name) { profFrame.src = "/profile?" + new URLSearchParams({ name }); go("profil"); }
+function openUser(id, name) { profFrame.src = "/profile?" + new URLSearchParams({ act: 1, name }); go("profil"); }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });
 async function poll() {
