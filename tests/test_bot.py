@@ -1041,6 +1041,24 @@ class Handle(unittest.TestCase):
         moderation.handle(event("tamamen farklı bir cümle", uid=22, badges=["moderator"]))  # muaf
         kick.timeout.assert_not_called()
 
+    def test_spam_gap(self, llm, kick):
+        def chat(uid, *gaps):  # benzer mesaj, aralarında verilen sayıda başka mesaj
+            moderation.handle(event("parça çok iyi ya", uid=uid))
+            for n in gaps:
+                for _ in range(n):
+                    moderation.handle(event("[emote:1:KEKW]", uid=uid))
+                moderation.handle(event("abla parça çok iyi yaaaa", uid=uid))
+        chat(40, 11, 9)                      # araya 10'dan çok kendi mesajı girdi: ilk mesaj sayılmaz
+        kick.timeout.assert_not_called()
+        chat(41, 10, 10)                     # sınırda: hâlâ spam
+        kick.timeout.assert_called_once()
+        kick.timeout.reset_mock()
+        with mock.patch.dict(moderation.CFG["spam"], repeat_count=20):
+            chat(42, *[0] * 18)
+            kick.timeout.assert_not_called()
+            moderation.handle(event("parça çok iyi ya", uid=42))  # yüksek tekrar sayısı da çalışır
+            kick.timeout.assert_called_once()
+
     def test_exempt_duplicate_mention(self, llm, kick):
         moderation.handle(event("yarrak", badges=["moderator"]))
         moderation.handle(event("yarrak", uid=1))          # yayın sahibi
