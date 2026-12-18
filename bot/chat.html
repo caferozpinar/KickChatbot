@@ -307,6 +307,13 @@ function composer(ch) {
     h("button", { class: "go", title: "Gönder (Enter)", onclick: send }, "Gönder")), reply];
 }
 
+// Otomatik kaydırma açıksa ve fare mesajların üstünde değilse en alta iner; indiyse true.
+function follow(col) {
+  if (!auto || col.hover) return false;
+  col.list.scrollTop = col.list.scrollHeight;
+  return col.more.hidden = true;
+}
+
 function column(c) {
   const slug = c.slug.toLowerCase();
   const list = h("div", { class: "list" }, h("div", { class: "empty" }, "Mesaj bekleniyor…"));
@@ -316,8 +323,11 @@ function column(c) {
   const col = { el: h("div", { class: "col" }, head, list, more, bar, send), head, list, more, reply, after: 0, hover: false };
   // Fare mesajların üstündeyken kaydırma durur: tıklamak üzere olduğun mesaj yerinden kaçmasın.
   list.addEventListener("mouseenter", () => col.hover = true);
-  list.addEventListener("mouseleave", () => { col.hover = false; if (auto && !more.hidden) { list.scrollTop = list.scrollHeight; more.hidden = true; } });
+  list.addEventListener("mouseleave", () => { col.hover = false; if (!more.hidden) follow(col); });
   list.addEventListener("scroll", () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 30) more.hidden = true; });
+  // Pencere boyutu değişince ya da emote resmi geç yüklenip satırı uzatınca liste alttan ayrılmasın.
+  new ResizeObserver(() => follow(col)).observe(list);
+  list.addEventListener("load", () => follow(col), true);
   api("/api/badges?ch=" + encodeURIComponent(slug)).then(b => { subBadges[slug] = b; }).catch(() => {});
   // Bot bu kanalda çalışmıyorken yazılanlar kicklog'dan çekilip kayda eklenir; eklendiyse sütun baştan yüklenir.
   api("/api/backfill", { ch: slug }).then(r => { if (r.added) { col.reset = true; pull(slug); } }).catch(() => {});
@@ -386,13 +396,11 @@ async function pullOnce(slug, col) {
   const gone = new Set(r.deleted);
   col.list.querySelectorAll(".line:not(.del)").forEach(l => { if (gone.has(l.dataset.id)) l.classList.add("del"); });
   if (!r.messages.length) return;
-  const atBottom = col.list.scrollHeight - col.list.scrollTop - col.list.clientHeight < 30;
   if (!col.after) col.list.replaceChildren();
   col.list.append(...r.messages.map(m => lineEl(slug, m)));
   col.after = col.after ? r.messages[r.messages.length - 1].seq : r.max;  // ilk yükleme zamana göre sıralı: kaldığı yer en büyük sıra
   if (!col.hover && auto) while (col.list.children.length > MAX) col.list.firstChild.remove();
-  if (atBottom && !col.hover && auto) col.list.scrollTop = col.list.scrollHeight;
-  else col.more.hidden = false;
+  if (!follow(col)) col.more.hidden = false;
 }
 
 async function openUser(ch, id, name, idt) {
