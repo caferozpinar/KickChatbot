@@ -648,7 +648,7 @@ const VIEWS = {
       card(null, toggle("spam.enabled", "Spam korumasını aç", "Muaf rozetliler (yayıncı, moderatör, VIP) kontrol edilmez.")),
       card("Ayarlar", h("div", { class: "grid" },
         num("spam.similarity_percent", "Benzerlik yüzdesi (1-100)", "Yeni mesaj, kullanıcının son mesajlarıyla kıyaslanır; bu yüzde ve üstü \"aynı mesaj\" sayılır. Sona kelime eklemek ve boşluk oynatmak benzerliği düşürmez: \"makaramı olsun gerçek mi\" ile \"makara mı olsun gerçek mi abla\" %100."),
-        num("spam.repeat_count", "Kaç tekrarda timeout", "Pencere içinde bu kadar benzer mesaj atılınca (sonuncusu dahil) timeout atılır. Arada farklı mesaj yazmak seriyi bozmaz. Genelde 3; 2 ile 50 arası."),
+        num("spam.repeat_count", "Kaç tekrarda timeout", "Pencere içinde bu kadar benzer mesaj atılınca (sonuncusu dahil) timeout atılır. Arada farklı mesaj yazmak seriyi bozmaz; ama kişi iki benzer mesajın arasına 10'dan fazla kendi mesajını yazdıysa eskiler sayılmaz. Genelde 3; 2 ile 50 arası."),
         num("spam.window_minutes", "Kaç dakikaya bakılır", "Kullanıcının son bu kadar dakikadaki mesajları sayılır (en çok 60). Spam cezasından önceki mesajlar bir daha sayılmaz."),
         num("spam.min_words", "En az kelime sayısı", "Bundan kısa mesajlar kontrol edilmez (\"selam\", \"gg\" tekrarı spam sayılmasın)."),
         num("spam.timeout_minutes", "Timeout süresi (dk)"))),

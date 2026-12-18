@@ -270,6 +270,7 @@ def _scanner():
 threading.Thread(target=_scanner, name="gecmis-tarama", daemon=True).start()
 
 
+SPAM_GAP = 10  # benzer iki mesajın arasında kişinin kendi yazabileceği en çok mesaj
 _net_banned = set()  # (kanal, kullanıcı): ağdan ban atıldı (deneme modunda durum tablosu yazılmadığı için tekrar atılmasın)
 
 
@@ -452,11 +453,17 @@ def handle(ev, stored=False):
                 db.log(uid, name, "hedefli", 0, "inceleme", word, rows, "open")
         sp = CFG["spam"]
         if sp["enabled"] and len(rules.normalize(text).split()) >= sp["min_words"]:  # emote'lu/kısa mesaj sayılmaz
-            # Son window_minutes dakikadaki benzer mesajlar sayılır; arada farklı bir şey yazmak seriyi bozmaz.
+            # Son window_minutes dakikadaki benzer mesajlar sayılır; arada birkaç farklı mesaj yazmak seriyi bozmaz,
+            # ama kişi iki benzer mesajın arasına SPAM_GAP'ten çok mesaj yazdıysa eskiler sayılmaz: sohbet ediyordur.
             # Son spam cezasından önceki mesajlar sayılmaz: timeout bitince eski mesajlar yüzünden hemen tekrar ceza yemesin.
             after = max(time.time() - sp["window_minutes"] * 60, db.last_log(uid, "spam"))
-            same = [m for m in db.since(uid, after) if m["id"] != mid and len(rules.normalize(m["content"]).split()) >= sp["min_words"]
-                    and rules.spam_similarity(m["content"], text) >= sp["similarity_percent"]]
+            same, gap = [], 0
+            for m in reversed([m for m in db.since(uid, after) if m["id"] != mid]):
+                if len(rules.normalize(m["content"]).split()) >= sp["min_words"] and rules.spam_similarity(m["content"], text) >= sp["similarity_percent"]:
+                    same.insert(0, m)
+                    gap = 0
+                elif (gap := gap + 1) > SPAM_GAP:
+                    break
             if same:
                 print(f"[spam] {name}: {text!r} -> son {sp['window_minutes']} dk içinde {len(same)} benzer mesaj, sınır {sp['repeat_count'] - 1}", flush=True)
             if len(same) >= sp["repeat_count"] - 1:  # 3 mesaj = bu mesaj + 2 benzeri
