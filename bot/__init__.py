@@ -47,6 +47,7 @@ DEFAULT = {
              "welcome_enabled": False, "welcome_sender": "BotRix", "welcome_text": "", "templates": [], "groups": [],
              "follow_check": False, "follow_max_level": 3},  # şüpheli hesap: düşük seviyeli
     "helpers": {"enabled": True, "nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
+    "rewards": {"enabled": True, "items": []},  # sadakat puanı ödülleri: ödül adı -> kime kaç dk timeout, chate ne yazılır
     "dikkat": {"enabled": False, "budget": 1},  # deneysel Dikkat akışı; budget: 5 dakikada en fazla kaç riskli mesaj
 }
 
@@ -66,12 +67,14 @@ SHAPE = {
     "bots": {"enabled": False, "similarity_percent": 1, "max_messages": 1, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "", "welcome_text": "", "templates": [{"text": "", "active": True}], "groups": [{"text": "", "active": True}],
              "follow_check": False, "follow_max_level": 1},
     "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
+    "rewards": {"enabled": True, "items": [{"title": "", "target": "", "minutes": 1, "message": "", "protect": True}]},
     "dikkat": {"enabled": False, "budget": 1},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive"),  # birebir / türevleriyle / her yerde / hassas
             "action": ("standard", "delete", "timeout", "ban"),
-            "do": ("delete", "timeout", "ban")}  # geçici moderatör komutunun işlemi   # standart / yalnızca sil / doğrudan timeout / doğrudan ban
-_LIMITS = {"examples": 20000, "text": 500, "url": 200, "response": 450, "warning": 450, "trigger": 30}  # metin uzunluk sınırları (varsayılan 100)
+            "do": ("delete", "timeout", "ban"),
+            "target": ("self", "input")}  # ödülün cezası: kullanan kişiye / ödüle yazılan kişiye  # geçici moderatör komutunun işlemi   # standart / yalnızca sil / doğrudan timeout / doğrudan ban
+_LIMITS = {"examples": 20000, "text": 500, "url": 200, "response": 450, "warning": 450, "trigger": 30, "message": 450}  # metin uzunluk sınırları (varsayılan 100)
 
 
 def _check(value, ref, path, key=""):
@@ -89,7 +92,7 @@ def _check(value, ref, path, key=""):
         value = value.strip()
         if key in _CHOICES and value not in _CHOICES[key]:
             raise ValueError(f"{path}: geçersiz seçenek")
-        if len(value) > _LIMITS.get(key, 100) or (not value and key not in ("examples", "nick", "channel", "warning", "welcome_sender", "welcome_text")):  # nick ve kanal kurulumda dolar
+        if len(value) > _LIMITS.get(key, 100) or (not value and key not in ("examples", "nick", "channel", "warning", "welcome_sender", "welcome_text", "message")):  # nick ve kanal kurulumda dolar
             raise ValueError(f"{path}: boş ya da çok uzun")
         if key == "trigger" and " " in value:
             raise ValueError(f"{path}: komut tek kelime olmalı (ör. !abone)")

@@ -1,7 +1,7 @@
 """Her chat mesajına kuralları uygular: yasaklı kelime, caps, etiket."""
-import collections, contextvars, datetime, itertools, json, queue, threading, time
+import collections, contextvars, datetime, itertools, json, queue, re, threading, time
 
-from . import CFG, CURRENT, STATE, archive, crossban, current, db, kick, kicklog, llm, rules, slugs
+from . import CFG, CURRENT, STATE, archive, channel, crossban, current, db, kick, kicklog, llm, rules, slugs
 
 
 def blacklist(targeted=False):
@@ -319,6 +319,8 @@ def mod_event(ev):
         db.mark_deleted(str((ev.get("message") or {}).get("id") or ""))
     if not STATE["running"]:  # durdurulmuş kanalda sayaç ve ceza işlemez
         return
+    if ev["_event"] == "reward":
+        return reward(ev)
     print(f"[mod olayı] {current()} {ev}", flush=True)  # shortcut: olay alanları resmî belgeye değil gözleme dayanıyor; Kick değiştirirse buradan anlaşılır
     if ev["_event"] == "deleted":
         mid = str((ev.get("message") or {}).get("id") or "")
@@ -360,6 +362,41 @@ def mod_event(ev):
             rows = [dict(r) for r in db.recent(10, who["id"])]
             banned = network(rows, f"{by} banladı")
             crossban.add(current(), who.get("username", "?"), who["id"], time.time(), by, rows, "banned" if banned else "open")
+
+
+def reward(ev):
+    """Sadakat puanı ödülü kullanıldı: ayarda bu adla bir ödül varsa kullanana ya da ödüle yazdığı kişiye timeout atar, mesajını yazar.
+    Mesajda {kullanıcı} ödülü kullanan, {hedef} işlemin yapıldığı kişi, {yazı} ödüle yazılan metin olur.
+    Listede olmayan ödül atlanır. Yayıncıya ve (ödülde koruma açıksa) muaf rozetlilere timeout atılmaz; o zaman mesaj da yazılmaz."""
+    title, name, text = ev.get("reward_title") or "", ev.get("username") or "?", (ev.get("user_input") or "").strip()
+    item = next((i for i in CFG["rewards"]["items"] if i["title"].lower() == title.strip().lower()), None)
+    if not CFG["rewards"]["enabled"] or not item:
+        return
+    print(f"[ödül] {name}: {title!r} {text!r}", flush=True)
+    if item["target"] == "self":
+        who = {"user_id": ev.get("user_id"), "username": name}
+    else:  # ödüle yazılan ilk kelime kişinin adı ('@ali', 'ali uçsun')
+        m = re.match(r"@?([\w-]{1,50})", text)
+        who = m and db.known_user(m[1])
+        if m and not who:  # bu kanalda hiç yazmamış: Kick'e sorulur
+            try:
+                card = kick.user_card(m[1])
+                who = {"user_id": card["id"], "username": card["username"]}
+            except Exception:
+                pass
+        if not who:
+            print(f"[ödül] {title}: {text!r} adlı kişi bulunamadı, işlem yapılmadı", flush=True)
+            db.log(ev.get("user_id"), name, "odul", 0, "inceleme", f"{title}: \"{text}\" adlı kişi bulunamadı", [], "open")
+            return
+    if item["minutes"]:
+        last = db.recent(1, who["user_id"])
+        if who["user_id"] == (channel() or {}).get("broadcaster_user_id") or (item["protect"] and last and last[0]["exempt"]):
+            print(f"[ödül] {title}: {who['username']} korumalı, işlem yapılmadı", flush=True)
+            return
+        db.log(who["user_id"], who["username"], "odul", 0, "timeout", f"{name}: {title}" + (f" ({text})" if text else ""), [])
+        kick.timeout(who["user_id"], item["minutes"], f"Ödül: {title}")
+    if item["message"]:
+        kick.send(item["message"].replace("{kullanıcı}", name).replace("{hedef}", who["username"]).replace("{yazı}", text))
 
 
 def store(ev):
