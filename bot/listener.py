@@ -24,7 +24,8 @@ def chat_message(frame):
     return json.loads(data["data"]) if data.get("event") == "App\\Events\\ChatMessageEvent" else None
 
 
-MOD_EVENTS = {"App\\Events\\MessageDeletedEvent": "deleted", "App\\Events\\UserBannedEvent": "banned"}
+MOD_EVENTS = {"App\\Events\\MessageDeletedEvent": "deleted", "App\\Events\\UserBannedEvent": "banned",
+              "RewardRedeemedEvent": "reward"}  # sadakat puanı ödülü: chatroom_<id> odasından gelir
 
 
 def mod_event(frame):
@@ -42,9 +43,9 @@ def _mark(rooms, **state):
 
 
 def _room_of(frame, rooms):
-    """Mesajın geldiği oda: push'taki 'chatrooms.<id>.v2' adından; ad yoksa tek oda dinleniyorsa o."""
+    """Mesajın geldiği oda: push'taki 'chatrooms.<id>.v2' ya da 'chatroom_<id>' adından; ad yoksa tek oda dinleniyorsa o."""
     name = (frame.get("push") or {}).get("channel") or ""
-    room = int(name.split(".")[1]) if name.startswith("chatrooms.") else None
+    room = int(name.split(".")[1]) if name.startswith("chatrooms.") else int(name[9:]) if name[9:].isdigit() and name.startswith("chatroom_") else None
     return rooms.get(room) or (next(iter(rooms.values())) if len(rooms) == 1 else None)
 
 
@@ -63,6 +64,8 @@ def messages(get_rooms):
                 ws.send(json.dumps({"connect": {"token": _token(client_id), "name": "js"}, "id": 1}))
                 for i, room in enumerate(rooms, 2):
                     ws.send(json.dumps({"subscribe": {"channel": f"chatrooms.{room}.v2", "flag": 1}, "id": i}))
+                for i, room in enumerate(rooms, 2 + len(rooms)):  # sadakat ödülleri ayrı odadan gelir
+                    ws.send(json.dumps({"subscribe": {"channel": f"chatroom_{room}", "flag": 1}, "id": i}))
                 renew, lost = time.time() + REFRESH, False
                 while get_rooms() == rooms:
                     try:
@@ -73,13 +76,16 @@ def messages(get_rooms):
                         frame = json.loads(line)
                         if frame == {}:  # sunucunun ping'i; cevap gelmezse bağlantıyı kapatır
                             ws.send("{}")
+                        elif "error" in frame and frame.get("id", 0) >= 2 + len(rooms):  # ödül odası reddedildi: chat yine çalışır
+                            print("[chat] sadakat ödülü odasına bağlanılamadı:", list(rooms.values())[frame["id"] - 2 - len(rooms)], frame["error"], flush=True)
                         elif "error" in frame and frame.get("id", 0) >= 2:  # tek bir odanın aboneliği reddedildi: diğerleri sürsün
                             slug = list(rooms.values())[frame["id"] - 2]
                             _mark({0: slug}, chat=False, error=f"{time.strftime('%H:%M')} chat odasına bağlanılamadı: {frame['error']}")
                         elif "error" in frame:
                             raise RuntimeError(frame["error"])
                         elif "subscribe" in frame:  # abonelik onayı
-                            _mark({0: list(rooms.values())[frame["id"] - 2]}, chat=True)
+                            if frame["id"] - 2 < len(rooms):
+                                _mark({0: list(rooms.values())[frame["id"] - 2]}, chat=True)
                         elif (slug := _room_of(frame, rooms)) is None:
                             if "push" in frame and not lost:  # Kick biçimi değiştirdiyse sessizce kaybolmasın
                                 lost = True

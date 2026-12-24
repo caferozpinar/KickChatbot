@@ -29,6 +29,8 @@ TEST_CFG = {
              "templates": [{"text": "Gelişmiş otomasyon çözümleri, izleyici artışı ve yüksek performanslı araçlarla kanalını rakiplerinin önüne geçir.", "active": True}]},
     "commands": {"enabled": True, "cooldown_seconds": 10, "items": [{"trigger": "!abone", "response": "abone olmak için link"}]},
     "helpers": {"enabled": True, "nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
+    "rewards": {"enabled": True, "items": [{"title": "TO", "target": "input", "minutes": 10, "message": "@{kullanıcı} @{hedef} kişisini yürüyüşe gönderdi: {yazı}", "protect": True},
+                                           {"title": "uyku servisi", "target": "self", "minutes": 480, "message": "iyi geceler {kullanıcı}", "protect": True}]},
     "dikkat": {"enabled": False, "budget": 1},
 }
 
@@ -287,6 +289,38 @@ class Handle(unittest.TestCase):
         ev = event("!sil", uid=20); ev["sender"]["username"] = "ali"   # cevap değil: işlem yok
         moderation.handle(ev)
         kick.delete.assert_not_called()
+
+    def test_reward(self, llm, kick):
+        def redeem(title, user_input="", uid=30):
+            moderation.mod_event({"_event": "reward", "reward_title": title, "user_id": uid, "username": f"u{uid}", "user_input": user_input})
+        moderation.handle(event("selam", uid=9))
+        moderation.handle(event("selam", uid=11, badges=["moderator"]))
+        redeem("to", "@u9 uçsun")                      # yazılan kişiye 10 dk (ad büyük/küçük harf fark etmez)
+        kick.timeout.assert_called_once_with(9, 10, "Ödül: to")
+        kick.send.assert_called_once_with("@u30 @u9 kişisini yürüyüşe gönderdi: @u9 uçsun")
+        redeem("uyku servisi")                         # kullanana 8 saat ve mesaj
+        kick.timeout.assert_called_with(30, 480, "Ödül: uyku servisi")
+        kick.send.assert_called_with("iyi geceler u30")
+        kick.send.reset_mock()
+        kick.timeout.reset_mock()
+        redeem("ADHD", "deneme")                       # listede yok: atlanır
+        redeem("TO", "u11")                            # muaf rozetli korunur
+        kick.user_card.return_value = {"id": 1, "username": "u1"}
+        redeem("TO", "u1")                             # yayıncı (hiç yazmamış: Kick'ten bulunur) korunur
+        kick.user_card.side_effect = RuntimeError("404")
+        redeem("TO", "kimseyok")                       # bulunamadı: İnceleme'ye düşer
+        kick.timeout.assert_not_called()
+        kick.send.assert_not_called()                  # korunan/bulunamayan kişi için mesaj da yazılmaz
+        self.assertEqual(db.violations(1, "open")[0]["rule"], "odul")
+        with mock.patch.dict(moderation.CFG["rewards"]["items"][0], protect=False, message=""):
+            redeem("TO", "u11")                        # koruma kapalı: muafa da atılır; mesaj boş: yazılmaz
+        kick.timeout.assert_called_once_with(11, 10, "Ödül: TO")
+        kick.send.assert_not_called()
+        kick.timeout.reset_mock()
+        STATE["running"] = False
+        redeem("TO", "u9")                             # durdurulmuş kanal: işlem yok
+        STATE["running"] = True
+        kick.timeout.assert_not_called()
 
     def test_decay(self, llm, kick):
         for _ in range(3):

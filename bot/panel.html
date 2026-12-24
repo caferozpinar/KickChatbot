@@ -188,15 +188,15 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 const NAV = [
   ["Ana", [["kurulum", "Kurulum"], ["genel", "Genel"]]],
   ["Kurallar", [["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["model", "Yapay zekâ"]]],
-  ["Kanal botu", [["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"]]],
+  ["Kanal botu", [["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["odul", "Sadakat ödülleri"]]],
   ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"], ["dikkat", "Dikkat (deneysel)"]]],
   ["Kayıt", [["inceleme", "İnceleme"], ["notgir", "Not gir"], ["kayit", "Kayıtlar"]]],
   ["Diğer", [["aktar", "Ayar aktarma"]]],
 ];
 // Açılıp kapatılabilen modüller: sayfa -> açık/kapalı ayarı. Kapalı modülün sekmesi menüde soluk görünür.
 const MODULES = { kelime: "blacklist.enabled", caps: "caps.enabled", spam: "spam.enabled", bot: "bots.enabled", model: "llm.enabled",
-  duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled", dikkat: "dikkat.enabled" };
-const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", bot: "Reklam botu", takip: "Şüpheli takip" };
+  duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled", odul: "rewards.enabled", dikkat: "dikkat.enabled" };
+const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", odul: "Sadakat ödülü", bot: "Reklam botu", takip: "Şüpheli takip" };
 const ACTIONS = { unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", izleme: "takibe alındı", sil: "model sildi", serbest: "model serbest bıraktı" };
 let userQuery = "", userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
@@ -364,11 +364,12 @@ const XFER = [
   ["Duyurular", [["announcements.enabled", "Açık/kapalı"], ["announcements.messages", "Duyuru metinleri"], ["announcements.gap_minutes", "Duyurular arası süre"], ["announcements.repeat_min_minutes", "Tekrar en az"], ["announcements.repeat_max_minutes", "Tekrar en çok"], ["announcements.adaptive", "Yoğunluğa göre"], ["announcements.busy_gap_minutes", "Yoğun chatte aralık"], ["announcements.busy_per_minute", "Yoğun chat sınırı"]]],
   ["Komutlar", [["commands.enabled", "Açık/kapalı"], ["commands.items", "Komut listesi"], ["commands.cooldown_seconds", "Bekleme süresi"]]],
   ["Geçici moderatörler", [["helpers.enabled", "Açık/kapalı"], ["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
+  ["Sadakat ödülleri", [["rewards.enabled", "Açık/kapalı"], ["rewards.items", "Ödül listesi"]]],
   ["Yapay zekâ", [["llm.enabled", "Açık/kapalı"], ["llm.url", "Ollama adresi", true], ["llm.model", "Model"], ["llm.context_messages", "Bağlam mesaj sayısı"], ["llm.dry_run", "Yazdırma modu"], ["llm.examples", "Örnekler"]]],
   ["Dikkat (deneysel)", [["dikkat.enabled", "Açık/kapalı"], ["dikkat.budget", "5 dakikada en fazla mesaj"]]],
 ];
 // Birleştirilebilen listeler: aynı öğe (bu alana göre) iki kez eklenmez. Değer listelerinde öğenin kendisi.
-const MERGE_KEY = { "blacklist.words": "word", "announcements.messages": "text", "commands.items": "trigger", "helpers.commands": "trigger", "bots.templates": "text", "bots.groups": "text",
+const MERGE_KEY = { "blacklist.words": "word", "announcements.messages": "text", "commands.items": "trigger", "helpers.commands": "trigger", "rewards.items": "title", "bots.templates": "text", "bots.groups": "text",
   "blacklist.allowed": null, "exempt_badges": null, "helpers.nicks": null };
 const mergeable = p => p in MERGE_KEY;
 const xferOut = new Set(XFER.flatMap(([, f]) => f.filter(([, , personal]) => !personal).map(([p]) => p)));
@@ -803,6 +804,24 @@ ${msgs.map(m => "- " + m).join("\n")}`;
           h("button", { class: "x", title: "Sil", onclick: () => { hp.commands.splice(i, 1); markDirty(); render(); } }, "×"))),
         h("button", { class: "btn", onclick: () => { hp.commands.push({ trigger: "!komut", do: "delete", minutes: 0 }); markDirty(); render(); } }, "Komut ekle"),
         h("p", { class: "hint" }, "Komut, cevap mesajının ilk kelimesi olmalı. Mesaj her durumda silinir; \"Sustur\" ve \"Banla\" ek olarak kişiyi cezalandırır. Banı da süreli susturma yapmak istersen komutu \"Sustur\" seç."))];
+  },
+  odul() {
+    const list = cfg.rewards.items, WHO = { self: "Kullanan kişiye", input: "Ödüle yazılan kişiye" };
+    return [...head("Sadakat ödülleri", "İzleyici bir sadakat puanı ödülü kullanınca bot buradaki işlemi yapar. Ödülün adını Kick'teki adıyla aynı yaz (büyük/küçük harf fark etmez). Listede olmayan ödüller için bot hiçbir şey yapmaz."),
+      card(null, toggle("rewards.enabled", "Sadakat ödüllerini kullan", "Kapalıyken ödüller yok sayılır. Bot durdurulmuşsa da işlem yapılmaz.")),
+      card("Ödüller",
+        list.length ? list.map((it, i) => h("div", { class: "row", style: "margin-bottom:8px;flex-wrap:wrap" },
+          h("input", { type: "text", style: "width:170px", maxlength: 100, placeholder: "ödülün adı", value: it.title, oninput: e => { it.title = e.target.value.trim(); markDirty(); } }),
+          h("select", { style: "width:190px", onchange: e => { it.target = e.target.value; markDirty(); } }, ...Object.entries(WHO).map(([k, t]) => h("option", { value: k, selected: it.target === k }, t))),
+          h("input", { type: "number", style: "width:80px", min: 0, max: 10080, value: it.minutes, title: "0: timeout atılmaz", oninput: e => { it.minutes = +e.target.value; markDirty(); } }),
+          h("span", { class: "hint" }, "dk timeout"),
+          h("input", { type: "text", style: "flex:1;min-width:180px", maxlength: 450, placeholder: "chate yazılacak mesaj (isteğe bağlı)", value: it.message, oninput: e => { it.message = e.target.value; markDirty(); } }),
+          h("label", { class: "hint", style: "display:inline-flex;align-items:center;gap:4px;white-space:nowrap", title: "Açıkken muaf rozetlilere (Genel'deki liste: mod, VIP…) timeout atılmaz" },
+            h("input", { type: "checkbox", style: "width:auto", checked: it.protect, onchange: e => { it.protect = e.target.checked; markDirty(); } }), "Muafları koru"),
+          h("button", { class: "x", title: "Sil", onclick: () => { list.splice(i, 1); markDirty(); render(); } }, "×")))
+          : h("div", { class: "empty", style: "margin-bottom:10px" }, "Henüz ödül yok."),
+        h("button", { class: "btn", onclick: () => { list.push({ title: "ödül adı", target: "self", minutes: 0, message: "", protect: true }); markDirty(); render(); } }, "Ödül ekle"),
+        h("p", { class: "hint" }, "\"Ödüle yazılan kişiye\": izleyicinin ödüle yazdığı ilk kelime kullanıcı adı sayılır (\"@ali\" ya da \"ali\"). Timeout 0 ise yalnızca mesaj yazılır. Mesajda şunları kullanabilirsin: {kullanıcı} ödülü kullanan, {hedef} işlemin yapıldığı kişi, {yazı} ödüle yazılan metin. Örnek: \"@{kullanıcı} @{hedef} adlı kişiyi 10 dk yürüyüşe gönderdi\", \"@{kullanıcı} iyi geceler\". Mesaj boş bırakılırsa hiçbir şey yazılmaz. \"Muafları koru\" açıkken muaf rozetlilere timeout atılmaz; yayıncıya hiç atılmaz. Timeout atılamazsa ya da kişi bulunamazsa (İnceleme'ye düşer) mesaj da yazılmaz."))];
   },
   model() {
     return [...head("Yapay zekâ", "Açıkken iki işe bakar: nick'in etiketlendiğinde son mesajları yorumlar ve \"hedefliyse yasak\" kelimelerin birine yöneltilip yöneltilmediğine karar verir. Kapalıyken ikisi de doğrudan İnceleme kuyruğuna düşer."),
