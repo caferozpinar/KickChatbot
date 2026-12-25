@@ -390,7 +390,7 @@ def reward(ev):
             return
     if item["minutes"]:
         last = db.recent(1, who["user_id"])
-        if who["user_id"] == (channel() or {}).get("broadcaster_user_id") or (item["protect"] and last and last[0]["exempt"]):
+        if who["user_id"] == (channel() or {}).get("broadcaster_user_id") or (item["protect"] and ((last and last[0]["exempt"]) or who["username"].lower() in (n.lower() for n in CFG["exempt_names"]))):
             print(f"[ödül] {title}: {who['username']} korumalı, işlem yapılmadı", flush=True)
             return
         db.log(who["user_id"], who["username"], "odul", 0, "timeout", f"{name}: {title}" + (f" ({text})" if text else ""), [])
@@ -403,14 +403,14 @@ def store(ev):
     """Mesajı kaydeder (chat penceresinde hemen görünsün). False dönerse mesaj daha önce gelmiştir."""
     s, r = ev["sender"], ev.get("reply_to")
     return db.add_message(ev["message_id"], s["user_id"], s["username"], ev["content"],
-                          rules.is_exempt(ev, CFG["exempt_badges"]), identity(s.get("identity")),
+                          rules.is_exempt(ev, CFG["exempt_badges"], CFG["exempt_names"]), identity(s.get("identity")),
                           r and json.dumps({k: r.get(k) or "" for k in ("id", "username", "content")}, ensure_ascii=False))
 
 
 def handle(ev, stored=False):
     sender, text, mid = ev["sender"], ev["content"], ev["message_id"]
     uid, name = sender["user_id"], sender["username"]
-    exempt = rules.is_exempt(ev, CFG["exempt_badges"])
+    exempt = rules.is_exempt(ev, CFG["exempt_badges"], CFG["exempt_names"])
     if not stored and not store(ev):
         return
     db.clear_status(uid)

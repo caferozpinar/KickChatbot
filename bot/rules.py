@@ -158,11 +158,13 @@ def is_caps(text, min_letters):
     return len(letters) >= min_letters and not any(c.islower() for c in letters)
 
 
-def is_exempt(event, exempt_badges):
+def is_exempt(event, exempt_badges, exempt_names=()):
+    """Yayıncı, muaf rozetlerden birini taşıyan ya da muaf isimlerde olan kişi (büyük/küçük harf fark etmez)."""
     sender = event["sender"]
     badges = (sender.get("identity") or {}).get("badges") or []
     return (sender["user_id"] == event["broadcaster"]["user_id"]
-            or any(b.get("type") in exempt_badges for b in badges))
+            or any(b.get("type") in exempt_badges for b in badges)
+            or sender["username"].lower() in (n.lower() for n in exempt_names))
 
 
 def mentions(text, nick):

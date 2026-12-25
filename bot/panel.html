@@ -356,7 +356,7 @@ function wordDialog(w) {
 
 // ---- ayar aktarma: başlık -> [ayar yolu, ad, kişisel mi]. Kişiseller dışa aktarmada başta seçili gelmez.
 const XFER = [
-  ["Genel", [["dry_run", "Yazdırma modu"], ["exempt_badges", "Muaf rozetler"], ["reset_seconds", "Sayaç sıfırlama süresi"], ["cross_ban", "Cross ban'e katılma"], ["nick", "İzlenen nick", true]]],
+  ["Genel", [["dry_run", "Yazdırma modu"], ["exempt_badges", "Muaf rozetler"], ["exempt_names", "Muaf isimler", true], ["reset_seconds", "Sayaç sıfırlama süresi"], ["cross_ban", "Cross ban'e katılma"], ["nick", "İzlenen nick", true]]],
   ["Yasaklı kelimeler", [["blacklist.enabled", "Açık/kapalı"], ["blacklist.mod_strikes", "Başka moderatör silmelerini say"], ["blacklist.words", "Kelime listesi"], ["blacklist.allowed", "Serbest kelimeler"], ["blacklist.strikes_before_timeout", "Kaçıncı ihlalde timeout"], ["blacklist.timeout_minutes", "Timeout süresi"], ["blacklist.decay_minutes", "Sayaç azalma süresi"]]],
   ["Büyük harf", [["caps.enabled", "Açık/kapalı"], ["caps.streak", "Art arda kaç mesaj"], ["caps.min_letters", "En az harf"], ["caps.timeout_minutes", "Timeout süresi"], ["caps.warning", "Uyarı mesajı"]]],
   ["Spam koruması", [["spam.enabled", "Açık/kapalı"], ["spam.similarity_percent", "Benzerlik yüzdesi"], ["spam.repeat_count", "Kaç tekrarda timeout"], ["spam.min_words", "En az kelime"], ["spam.timeout_minutes", "Timeout süresi"], ["spam.window_minutes", "Kaç dakikaya bakılır"], ["spam.warning", "Uyarı mesajı"]]],
@@ -370,7 +370,7 @@ const XFER = [
 ];
 // Birleştirilebilen listeler: aynı öğe (bu alana göre) iki kez eklenmez. Değer listelerinde öğenin kendisi.
 const MERGE_KEY = { "blacklist.words": "word", "announcements.messages": "text", "commands.items": "trigger", "helpers.commands": "trigger", "rewards.items": "title", "bots.templates": "text", "bots.groups": "text",
-  "blacklist.allowed": null, "exempt_badges": null, "helpers.nicks": null };
+  "blacklist.allowed": null, "exempt_badges": null, "exempt_names": null, "helpers.nicks": null };
 const mergeable = p => p in MERGE_KEY;
 const xferOut = new Set(XFER.flatMap(([, f]) => f.filter(([, , personal]) => !personal).map(([p]) => p)));
 let xferIn = null;  // {values, sel, unknown, conflicts}
@@ -565,7 +565,13 @@ const VIEWS = {
           h("button", { class: "x", onclick: () => { cfg.exempt_badges.splice(i, 1); markDirty(); render(); } }, "×")))),
         h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "grow" }, badge),
           h("button", { class: "btn", onclick: () => { const t = badge.value.trim().toLowerCase(), v = Object.keys(BADGE_NAMES).find(k => k === t || BADGE_NAMES[k].toLowerCase() === t) || t; if (v && !cfg.exempt_badges.includes(v)) { cfg.exempt_badges.push(v); markDirty(); render(); } } }, "Rozet ekle")),
-        h("p", { class: "hint" }, "Bu rozetlere sahip kullanıcılara hiçbir kural uygulanmaz. Kick'teki rozetler: Yayıncı, Moderatör, VIP, OG, Abone, Kurucu.")),
+        h("p", { class: "hint" }, "Bu rozetlere sahip kullanıcılara hiçbir kural uygulanmaz. Kick'teki rozetler: Yayıncı, Moderatör, VIP, OG, Abone, Kurucu."),
+        h("p", { style: "font-weight:600;margin:14px 0 6px" }, "Muaf isimler"),
+        cfg.exempt_names.map((n, i) => h("div", { class: "row", style: "margin-bottom:8px" },
+          h("div", { class: "grow" }, h("input", { type: "text", maxlength: 50, placeholder: "kullanıcı adı", value: n, oninput: e => { cfg.exempt_names[i] = e.target.value.trim(); markDirty(); } })),
+          h("button", { class: "x", title: "Sil", onclick: () => { cfg.exempt_names.splice(i, 1); markDirty(); render(); } }, "×"))),
+        h("button", { class: "btn", onclick: () => { cfg.exempt_names.push("kullanıcı"); markDirty(); render(); } }, "İsim ekle"),
+        h("p", { class: "hint" }, "Bu kişilere, muaf rozetliler gibi hiçbir kural uygulanmaz. Büyük/küçük harf fark etmez.")),
       status.error && card("Son hata", h("div", { class: "hint" }, status.error)),
     ];
   },

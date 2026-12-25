@@ -13,7 +13,7 @@ from bot import dikkat, risk, crossban, CFG, CURRENT, DEFAULT, STATE, migrate, a
 llm_real = llm  # Handle testlerinde "llm" parametresi sahte modüldür
 
 TEST_CFG = {
-    "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False, "watch": False,
+    "dry_run": True, "nick": "Charasy", "exempt_badges": ["broadcaster", "moderator", "vip"], "exempt_names": ["Muafkisi"], "reset_seconds": 60, "cross_ban": False, "watch": False,
     "channel": "test", "channels": [{"slug": "test", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": ["test"],
     "blacklist": {"enabled": True, "mod_strikes": True, "strikes_before_timeout": 3, "timeout_minutes": 10, "decay_minutes": 30, "allowed": ["ooc"], "words": [
         {"word": "yarrak", "match": "variants", "targeted": False, "action": "standard", "minutes": 0, "notify": True},
@@ -125,6 +125,9 @@ class Rules(unittest.TestCase):
         ev = moderation.from_websocket(msg, 29063855)
         self.assertEqual((ev["message_id"], ev["sender"]["user_id"]), ("e95b", 29063855))
         self.assertTrue(rules.is_exempt(ev, []))  # rozet bilgisi yokken de yayın sahibi muaf
+        ev["sender"]["user_id"] = 5
+        self.assertFalse(rules.is_exempt(ev, []))
+        self.assertTrue(rules.is_exempt(ev, [], ["charasy"]))  # muaf isim
         self.assertIsNone(listener.chat_message({"id": 2, "subscribe": {}}))
         self.assertIsNone(listener.chat_message({"push": {"pub": {"data": {"event": "App\\Events\\Other", "data": "{}"}}}}))
 
@@ -305,6 +308,8 @@ class Handle(unittest.TestCase):
         kick.timeout.reset_mock()
         redeem("ADHD", "deneme")                       # listede yok: atlanır
         redeem("TO", "u11")                            # muaf rozetli korunur
+        kick.user_card.return_value = {"id": 77, "username": "MuafKisi"}
+        redeem("TO", "muafkisi")                       # hiç yazmamış muaf isim de korunur
         kick.user_card.return_value = {"id": 1, "username": "u1"}
         redeem("TO", "u1")                             # yayıncı (hiç yazmamış: Kick'ten bulunur) korunur
         kick.user_card.side_effect = RuntimeError("404")
@@ -1096,6 +1101,8 @@ class Handle(unittest.TestCase):
     def test_exempt_duplicate_mention(self, llm, kick):
         moderation.handle(event("yarrak", badges=["moderator"]))
         moderation.handle(event("yarrak", uid=1))          # yayın sahibi
+        ev = event("yarrak", uid=12); ev["sender"]["username"] = "muafkisi"
+        moderation.handle(ev)                              # muaf isim (büyük/küçük harf fark etmez)
         moderation.handle(event("yarrak", mid="same"))
         moderation.handle(event("yarrak", mid="same"))     # aynı olay iki kez gelirse tek sayılır
         self.assertEqual(kick.delete.call_count, 1)

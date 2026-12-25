@@ -338,7 +338,7 @@ def feed(slug, ev):
     w.last, w.c["budget"] = now, CFG["dikkat"]["budget"]
     s = ev["sender"]
     out = w.feed({"at": now, "user_id": s["user_id"], "username": s["username"], "content": ev["content"] or "",
-                  "exempt": rules.is_exempt(ev, CFG["exempt_badges"])})
+                  "exempt": rules.is_exempt(ev, CFG["exempt_badges"], CFG["exempt_names"])})
     base = {"ch": slug, "at": now, "message_id": ev["message_id"], "user_id": s["user_id"], "username": s["username"], "content": ev["content"]}
     if out["why"]:
         _add({**base, "why": out["why"]})
