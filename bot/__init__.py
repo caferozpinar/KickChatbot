@@ -32,7 +32,7 @@ VERSION = _V.read_text().strip() if _V.exists() else "geliştirme"  # derlemede 
 
 # Yeni kurulumun ayarı: güvenli taraf (yazdırma modu açık, model kapalı, liste boş).
 DEFAULT = {
-    "dry_run": True, "nick": "", "exempt_badges": ["broadcaster", "moderator", "vip"], "reset_seconds": 60, "cross_ban": False, "watch": False,  # watch: moderatör olmadığın kanal, yalnızca izlenir ve kaydedilir
+    "dry_run": True, "nick": "", "exempt_badges": ["broadcaster", "moderator", "vip"], "exempt_names": [], "reset_seconds": 60, "cross_ban": False, "watch": False,  # watch: moderatör olmadığın kanal, yalnızca izlenir ve kaydedilir
     "channel": "", "channels": [], "running": [],
     "blacklist": {"enabled": True, "mod_strikes": True, "strikes_before_timeout": 3, "timeout_minutes": 10, "words": [], "allowed": [], "decay_minutes": 30},
     "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "lütfen büyük harfle yazma."},
@@ -53,7 +53,7 @@ DEFAULT = {
 
 # Ayar dosyasının biçimi. Listelerdeki tek eleman, liste elemanlarının şablonudur.
 SHAPE = {
-    "dry_run": True, "nick": "", "exempt_badges": [""], "reset_seconds": 1, "cross_ban": False, "watch": False,
+    "dry_run": True, "nick": "", "exempt_badges": [""], "exempt_names": [""], "reset_seconds": 1, "cross_ban": False, "watch": False,
     "channel": "",
     "channels": [{"slug": "", "chatroom_id": 1, "broadcaster_user_id": 1}], "running": [""],
     "blacklist": {"enabled": True, "mod_strikes": True, "strikes_before_timeout": 1, "timeout_minutes": 1, "words": [{"word": "", "match": "", "targeted": False, "action": "", "minutes": 1, "notify": False}], "allowed": [""], "decay_minutes": 1},
