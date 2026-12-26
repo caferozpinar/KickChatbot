@@ -42,8 +42,9 @@ input:focus, select:focus { border-color: var(--accent); }
 .rep { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c img, .hit img { height: 24px; vertical-align: middle; }
 .rep img { height: 15px; vertical-align: middle; }
-.stack { cursor: pointer; color: var(--muted); font-size: 13px; }
-.stack:hover { color: var(--text); }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 1px 4px 1px 9px; color: var(--muted); }
+.chip button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 3px; }
+.chip button:hover { color: var(--text); }
 .n { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent-ink); background: var(--accent); border-radius: 99px; padding: 0 7px; margin-left: 6px; cursor: pointer; }
 .inner { border-left: 2px solid var(--line); margin-left: 86px; }
 .inner .line { padding-left: 10px; }
@@ -95,7 +96,13 @@ const S = {  // sayfanın durumu
   ch: params.get("ch") || "", channels: [], msgs: [], target: params.get("id"), at: +params.get("at") || 0,
   q: "", user: "", hits: [], more: false, older: true, newer: true, busy: false, open: new Set(),
   emotes: localStorage.getItem("log.emotes") !== "0", dupes: localStorage.getItem("log.dupes") !== "0",
+  hide: (() => { try { return JSON.parse(localStorage.getItem("log.hide")) || []; } catch (e) { return []; } })(),  // gizlenen kullanıcılar (küçük harf)
 };
+function setHide(list) {
+  S.hide = [...new Set(list)];
+  localStorage.setItem("log.hide", JSON.stringify(S.hide));
+  drawBar(); drawLog(true);
+}
 
 function drawBar() {
   const ch = h("select", { "aria-label": "Kanal", onchange: e => { S.ch = e.target.value; S.target = null; S.at = 0; jump(); if (S.q || S.user) search(); } },
@@ -116,8 +123,15 @@ function drawBar() {
     h("span", { class: "sep" }), q, user, h("button", { class: "btn primary", onclick: run }, "Ara"),
     (S.q || S.user) && h("button", { class: "btn", onclick: () => { S.q = S.user = ""; S.hits = []; drawBar(); drawHits(); } }, "Aramayı kapat"),
     h("span", { class: "sep" }),
-    pick("emotes", "Emote mesajlarını topla", "Art arda gelen yalnızca emote'tan oluşan mesajlar tek satırda toplanır"),
-    pick("dupes", "Aynı mesajları topla", "1 dakika içinde tekrar yazılan aynı mesaj ilk yazıldığı satırda sayılır (ör. ×12)"));
+    pick("emotes", "Emote mesajlarını gizle", "Yalnızca emote'tan oluşan mesajlar gösterilmez"),
+    pick("dupes", "Aynı mesajları topla", "1 dakika içinde tekrar yazılan aynı mesaj ilk yazıldığı satırda sayılır (ör. ×12)"),
+    h("span", { class: "sep" }), hideInput(),
+    ...S.hide.map(n => h("span", { class: "chip" }, n, h("button", { title: "Göster", onclick: () => setHide(S.hide.filter(x => x !== n)) }, "×"))));
+}
+function hideInput() {
+  const i = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcıyı gizle (Enter)", style: "width:170px",
+    onkeydown: e => { const n = i.value.trim().replace(/^@/, "").toLowerCase(); if (e.key === "Enter" && n) setHide([...S.hide, n]); } });
+  return i;
 }
 
 // ---- sadeleştirme: görünen satırlar. Tek mesaj ya da yığın {kind, msgs}.
@@ -126,11 +140,7 @@ const emoteOnly = s => !s.replace(EMOTE, "").trim();
 function rows(msgs) {
   const out = [], recent = new Map();  // aynı mesaj: anahtar -> yığın
   for (const m of msgs) {
-    if (S.emotes && emoteOnly(m.content)) {
-      const last = out[out.length - 1];
-      if (last?.kind === "emote") { last.msgs.push(m); continue; }
-      out.push({ kind: "emote", msgs: [m] }); continue;
-    }
+    if (m.id !== S.target && ((S.emotes && emoteOnly(m.content)) || S.hide.includes(m.username.toLowerCase()))) continue;  // aranan mesaj hep görünür
     const key = S.dupes && norm(m.content);
     const g = key && recent.get(key);
     if (g && m.at - g.msgs[g.msgs.length - 1].at <= 60) { g.msgs.push(m); continue; }
@@ -154,14 +164,6 @@ function rowEl(r) {
   const toggle = () => { S.open.has(key) ? S.open.delete(key) : S.open.add(key); drawLog(true); };
   if (r.msgs.length === 1) return lineEl(r.msgs[0]);
   const names = [...new Set(r.msgs.map(m => m.username))];
-  if (r.kind === "emote") {
-    const first = r.msgs[0];
-    return [h("div", { class: "line", "data-id": key },
-      h("span", { class: "t" }, clock(first.at)),
-      h("span", { class: "m stack", onclick: toggle, title: names.join(", ") },
-        `${open ? "▾" : "▸"} ${r.msgs.length} emote mesajı · ${names.length} kişi`, " ", content([...new Set(r.msgs.flatMap(m => m.content.match(EMOTE) || []))].slice(0, 6).join("")))),
-      open && h("div", { class: "inner" }, r.msgs.map(lineEl))];
-  }
   const el = lineEl(r.msgs[0]);
   el.querySelector(".m").append(h("span", { class: "n", title: `${names.length} kişi: ${names.slice(0, 30).join(", ")}${names.length > 30 ? "…" : ""}`, onclick: toggle }, "×" + r.msgs.length));
   return [el, open && h("div", { class: "inner" }, r.msgs.slice(1).map(lineEl))];
