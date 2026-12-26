@@ -10,6 +10,7 @@ PROFILE = Path(__file__).with_name("profile.html")
 CROSS = Path(__file__).with_name("crossban.html")
 CHAT = Path(__file__).with_name("chat.html")
 DIKKAT = Path(__file__).with_name("dikkat.html")
+CHATLOG = Path(__file__).with_name("chatlog.html")
 
 
 def state():
@@ -285,6 +286,21 @@ def channels_state():
     return out
 
 
+def chatlog(query):
+    """Chat kayıtları. q ya da user varsa arama (yeniden eskiye, before: daha eskiler); yoksa at anının (ya da id'li mesajın) çevresi."""
+    _use(query["ch"][0])
+    one = lambda k, d="": query.get(k, [d])[0]
+    text, user = one("q").strip()[:100], one("user").strip().lstrip("@")[:50]
+    if text or user:
+        rows, more = db.log_search(text, user, float(one("before")) if one("before") else None)
+        return {"results": rows, "more": more}
+    at = float(one("at") or time.time())
+    if one("id"):
+        m = db.message(one("id"))
+        at = m["at"] if m else at
+    return {"messages": db.log_window(at, min(int(one("before", "150")), 500), min(int(one("after", "150")), 500))}
+
+
 def feed(query):
     _use(query["ch"][0])
     return db.feed(int(query.get("after", ["0"])[0]))
@@ -517,8 +533,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if _bye and url.path in ("/api/state", "/api/feed"):  # panel yenilendi ya da chat penceresi hâlâ açık: kapanma
             _bye.cancel()
-        if url.path in ("/", "/chat", "/profile", "/crossban", "/dikkat"):
-            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS, "/dikkat": DIKKAT}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
+        if url.path in ("/", "/chat", "/profile", "/crossban", "/dikkat", "/chatlog"):
+            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS, "/dikkat": DIKKAT, "/chatlog": CHATLOG}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -554,6 +570,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif url.path == "/api/feed":
             try:
                 self._json(200, feed(urllib.parse.parse_qs(url.query)))
+            except (KeyError, ValueError, IndexError) as e:
+                self._json(400, {"error": str(e) or "Geçersiz istek"})
+        elif url.path == "/api/chatlog":
+            try:
+                self._json(200, chatlog(urllib.parse.parse_qs(url.query)))
             except (KeyError, ValueError, IndexError) as e:
                 self._json(400, {"error": str(e) or "Geçersiz istek"})
         elif url.path == "/api/dikkat":
