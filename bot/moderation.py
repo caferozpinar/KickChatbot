@@ -124,14 +124,14 @@ _cards, _logs = threading.Lock(), threading.Lock()  # akında Kick'e ve kicklog'
 
 
 def _suspicious(name):
-    """Kick kartına göre seviyesi eşikte ya da altındaysa (kimlik, ad, bilgi), değilse None."""
+    """Kick kartına göre seviyesi eşikte ya da altındaysa (kimlik, ad, bilgi), üstündeyse False, kart alınamadıysa None."""
     try:
         with _cards:
             u = kick.user_card(name)
     except Exception as e:
         return print(f"[şüpheli hesap] {name}: Kick kartı alınamadı: {e}", flush=True)
     if u["level"] is None or u["level"] > CFG["bots"]["follow_max_level"]:
-        return None
+        return False
     return u["id"], u["username"], f"seviye {u['level']}, hesap {datetime.date.fromtimestamp(u['created']):%d.%m.%Y} ({int((time.time() - u['created']) // 86400)} gün)"
 
 
@@ -164,13 +164,19 @@ def _bot_hits(rs):
 
 def first_message(me, known):
     """Şüphelinin kanaldaki ilk mesajı: önce silinir, sonra bakılır. Reklamsa (kalıp ya da bilinen botların hazır mesajı; bu mesajda
-    ya da başka kanallarda) ban, değilse İnceleme. known False ise seviyesi daha önce sorulmamış, önce o sorulur."""
+    ya da başka kanallarda) ban, değilse İnceleme. known False ise seviyesi önce Kick'e sorulur (listedeyse yeniden: yükseldiyse silinmez)."""
     uid, name, b = me["user_id"], me["username"], CFG["bots"]
+    listed = archive.suspect(uid)
     if not known:
         s = _suspicious(name)
-        if not s:
+        if s is False and listed:  # takip ettiğinden beri seviyesi eşiği geçti: artık şüpheli değil
+            archive.clean_suspect(uid, True)
+            print(f"[şüpheli hesap] {name}: seviyesi yükselmiş, ilk mesajı silinmedi", flush=True)
             return
-        archive.add_suspect(uid, name, s[2])
+        if not s and not listed:
+            return
+        if s:
+            archive.add_suspect(uid, name, s[2])
     what = "silindi"
     try:
         kick.delete(me["id"])
@@ -210,8 +216,8 @@ def _needs_check(ev):
     uid, idt, b = ev["sender"]["user_id"], ev["sender"].get("identity") or {}, CFG["bots"]
     if not b["enabled"] or not db.is_first(uid, ev["message_id"]):
         return False
-    if s := archive.suspect(uid):
-        return not s["clean"]
+    if s := archive.suspect(uid):  # takipte düşük seviyeliydi; seviyesi o zamandan beri yükselmiş olabilir, yeniden sorulur
+        return False if s["clean"] else None
     if not b["follow_check"] or idt.get("badges"):  # abone gibi rozeti olan bot değildir
         return False
     level = next((x.get("metadata", {}).get("level") for x in idt.get("badges_v2") or [] if x.get("name") == "level"), None)

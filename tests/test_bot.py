@@ -854,6 +854,11 @@ class Handle(unittest.TestCase):
             self.assertTrue(archive.suspect(607)["clean"])
             moderation.handle(event("geldim", uid=607, mid="s8"))         # ilk mesajı silinmez
             self.assertNotIn(mock.call("s8"), kick.delete.call_args_list)
+            archive.add_suspect(608, "u608", "seviye 1")                 # takipte düşük seviyeliydi, ilk mesajına kadar seviyesi yükseldi
+            kick.user_card.side_effect = lambda n: card(608, 11)
+            moderation.handle(event("as", uid=608, mid="s9"))
+            self.assertNotIn(mock.call("s9"), kick.delete.call_args_list)
+            self.assertTrue(archive.suspect(608)["clean"])
         archive._q("DELETE FROM notes")
 
     def test_kicklog_false_empty(self, llm, kick):
