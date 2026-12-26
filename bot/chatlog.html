@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat kayıtları</title>
+<style>
+:root {
+  --bg: #0b0e0f; --panel: #14181a; --raised: #1b2023; --line: #262d31; --text: #e8ecee; --muted: #8b979d;
+  --accent: #53fc18; --accent-ink: #062100; --danger: #ff5f5f; --warn: #ffb84d; --radius: 10px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); flex: none; }
+input[type=text], input[type=datetime-local], select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; outline: none; color-scheme: dark; }
+input:focus, select:focus { border-color: var(--accent); }
+.btn { border: 1px solid var(--line); background: var(--raised); padding: 6px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.pick { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; cursor: pointer; user-select: none; }
+.sep { width: 1px; align-self: stretch; background: var(--line); }
+.main { flex: 1; display: flex; min-height: 0; }
+.results { width: 380px; flex: none; border-right: 1px solid var(--line); overflow-y: auto; }
+.results[hidden] { display: none; }
+.results .head { position: sticky; top: 0; background: var(--panel); padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+.hit { padding: 6px 12px; border-bottom: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
+.hit:hover, .hit.on { background: var(--raised); }
+.hit .t { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.log { flex: 1; overflow-y: auto; padding: 4px 0 30px; }
+.day { position: sticky; top: 0; z-index: 1; background: var(--bg); font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 14px 4px; border-bottom: 1px solid var(--line); }
+.line { display: flex; gap: 10px; padding: 2px 14px; align-items: baseline; scroll-margin-top: 34px; }
+.line:hover { background: var(--panel); }
+.line .t { flex: none; width: 62px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.line .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line.target { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.line.del .c { color: var(--muted); text-decoration: line-through; }
+.line.del .c::after { content: " (silindi)"; font-size: 11px; display: inline-block; text-decoration: none; }
+.u { font-weight: 700; cursor: pointer; border: 0; background: none; padding: 0; }
+.u:hover { text-decoration: underline; }
+.rep { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c img, .hit img { height: 24px; vertical-align: middle; }
+.rep img { height: 15px; vertical-align: middle; }
+.stack { cursor: pointer; color: var(--muted); font-size: 13px; }
+.stack:hover { color: var(--text); }
+.n { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent-ink); background: var(--accent); border-radius: 99px; padding: 0 7px; margin-left: 6px; cursor: pointer; }
+.inner { border-left: 2px solid var(--line); margin-left: 86px; }
+.inner .line { padding-left: 10px; }
+.edge { text-align: center; color: var(--muted); font-size: 12px; padding: 8px; }
+.empty { color: var(--muted); padding: 30px; text-align: center; }
+.err { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="main"><div class="results" id="results" hidden></div><div class="log" id="log"></div></div>
+<script>
+"use strict";
+// Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "checked" || k === "value") e[k] = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+async function api(path) {
+  const r = await fetch(path), j = await r.json();
+  if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+  return j;
+}
+const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR");
+const short = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+const dayOf = t => new Date(t * 1000).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const color = name => `hsl(${[...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 65%)`;
+const EMOTE = /\[emote:(\d+):([^\]]*)\]/g;
+const content = text => text.split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+  const m = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
+  return m ? h("img", { src: `https://files.kick.com/emotes/${m[1]}/fullsize`, alt: m[2], title: m[2], loading: "lazy" }) : t;
+});
+// Kullanıcı adına tıklayınca: panelin içindeysek kişinin geçmişi, değilse kullanıcı filtresi.
+function who(name) {
+  try { if (window.parent !== window && window.parent.openUser) return window.parent.openUser(null, name); } catch (e) {}
+  S.user = name; search();
+}
+
+const params = new URLSearchParams(location.search);
+const S = {  // sayfanın durumu
+  ch: params.get("ch") || "", channels: [], msgs: [], target: params.get("id"), at: +params.get("at") || 0,
+  q: "", user: "", hits: [], more: false, older: true, newer: true, busy: false, open: new Set(),
+  emotes: localStorage.getItem("log.emotes") !== "0", dupes: localStorage.getItem("log.dupes") !== "0",
+};
+
+function drawBar() {
+  const ch = h("select", { "aria-label": "Kanal", onchange: e => { S.ch = e.target.value; S.target = null; S.at = 0; jump(); if (S.q || S.user) search(); } },
+    S.channels.map(c => h("option", { value: c, selected: c === S.ch }, c)));
+  const local = t => { const d = new Date(t * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const when = h("input", { type: "datetime-local", "aria-label": "Tarih ve saat", value: S.at ? local(S.at) : "" });
+  const go = () => { if (when.value) { S.at = new Date(when.value).getTime() / 1000; S.target = null; jump(); } };
+  when.addEventListener("keydown", e => e.key === "Enter" && go());
+  const q = h("input", { type: "text", maxlength: 100, placeholder: "Mesajda geçen", value: S.q, style: "width:180px" });
+  const user = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı", value: S.user, style: "width:140px" });
+  const run = () => { S.q = q.value.trim(); S.user = user.value.trim(); search(); };
+  q.addEventListener("keydown", e => e.key === "Enter" && run());
+  user.addEventListener("keydown", e => e.key === "Enter" && run());
+  const pick = (key, label, title) => h("label", { class: "pick", title }, h("input", { type: "checkbox", checked: S[key],
+    onchange: e => { S[key] = e.target.checked; localStorage.setItem("log." + key, e.target.checked ? "1" : "0"); drawLog(true); } }), label);
+  $("bar").replaceChildren(ch, when, h("button", { class: "btn", onclick: go }, "Saate git"),
+    h("button", { class: "btn", title: "En son mesajlar", onclick: () => { S.at = 0; S.target = null; jump(); } }, "En sona"),
+    h("span", { class: "sep" }), q, user, h("button", { class: "btn primary", onclick: run }, "Ara"),
+    (S.q || S.user) && h("button", { class: "btn", onclick: () => { S.q = S.user = ""; S.hits = []; drawBar(); drawHits(); } }, "Aramayı kapat"),
+    h("span", { class: "sep" }),
+    pick("emotes", "Emote mesajlarını topla", "Art arda gelen yalnızca emote'tan oluşan mesajlar tek satırda toplanır"),
+    pick("dupes", "Aynı mesajları topla", "1 dakika içinde tekrar yazılan aynı mesaj ilk yazıldığı satırda sayılır (ör. ×12)"));
+}
+
+// ---- sadeleştirme: görünen satırlar. Tek mesaj ya da yığın {kind, msgs}.
+const norm = s => s.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}\[\]:]+/gu, "").replace(/(.)\1+/gu, "$1");
+const emoteOnly = s => !s.replace(EMOTE, "").trim();
+function rows(msgs) {
+  const out = [], recent = new Map();  // aynı mesaj: anahtar -> yığın
+  for (const m of msgs) {
+    if (S.emotes && emoteOnly(m.content)) {
+      const last = out[out.length - 1];
+      if (last?.kind === "emote") { last.msgs.push(m); continue; }
+      out.push({ kind: "emote", msgs: [m] }); continue;
+    }
+    const key = S.dupes && norm(m.content);
+    const g = key && recent.get(key);
+    if (g && m.at - g.msgs[g.msgs.length - 1].at <= 60) { g.msgs.push(m); continue; }
+    const row = { kind: "dupe", msgs: [m] };
+    if (key) recent.set(key, row);
+    out.push(row);
+  }
+  return out;
+}
+
+function lineEl(m) {
+  return h("div", { class: "line" + (m.deleted ? " del" : "") + (m.id === S.target ? " target" : ""), "data-id": m.id },
+    h("span", { class: "t", title: new Date(m.at * 1000).toLocaleString("tr-TR") }, clock(m.at)),
+    h("span", { class: "m" },
+      m.reply && h("span", { class: "rep" }, "↪ ", m.reply.username, ": ", content(m.reply.content)),
+      h("button", { class: "u", style: `color:${color(m.username)}`, onclick: () => who(m.username) }, m.username), ": ",
+      h("span", { class: "c" }, content(m.content))));
+}
+function rowEl(r) {
+  const key = r.msgs[0].id, open = S.open.has(key) || r.msgs.some(m => m.id === S.target);
+  const toggle = () => { S.open.has(key) ? S.open.delete(key) : S.open.add(key); drawLog(true); };
+  if (r.msgs.length === 1) return lineEl(r.msgs[0]);
+  const names = [...new Set(r.msgs.map(m => m.username))];
+  if (r.kind === "emote") {
+    const first = r.msgs[0];
+    return [h("div", { class: "line", "data-id": key },
+      h("span", { class: "t" }, clock(first.at)),
+      h("span", { class: "m stack", onclick: toggle, title: names.join(", ") },
+        `${open ? "▾" : "▸"} ${r.msgs.length} emote mesajı · ${names.length} kişi`, " ", content([...new Set(r.msgs.flatMap(m => m.content.match(EMOTE) || []))].slice(0, 6).join("")))),
+      open && h("div", { class: "inner" }, r.msgs.map(lineEl))];
+  }
+  const el = lineEl(r.msgs[0]);
+  el.querySelector(".m").append(h("span", { class: "n", title: `${names.length} kişi: ${names.slice(0, 30).join(", ")}${names.length > 30 ? "…" : ""}`, onclick: toggle }, "×" + r.msgs.length));
+  return [el, open && h("div", { class: "inner" }, r.msgs.slice(1).map(lineEl))];
+}
+
+function drawLog(keep) {
+  const log = $("log"), anchor = keep && [...log.querySelectorAll(".line")].find(l => l.getBoundingClientRect().top >= log.getBoundingClientRect().top);
+  const top = anchor?.getBoundingClientRect().top;
+  const out = [];
+  if (!S.msgs.length) out.push(h("div", { class: "empty" }, S.busy ? "Yükleniyor…" : "Bu aralıkta kayıtlı mesaj yok."));
+  else out.push(h("div", { class: "edge" }, S.older ? "Yukarı kaydırınca daha eski mesajlar yüklenir" : "Kayıtların başı"));
+  let lastDay = "";
+  for (const r of rows(S.msgs)) {
+    const d = dayOf(r.msgs[0].at);
+    if (d !== lastDay) { out.push(h("div", { class: "day" }, d)); lastDay = d; }
+    out.push(rowEl(r));
+  }
+  if (S.msgs.length) out.push(h("div", { class: "edge" }, S.newer ? "Aşağı kaydırınca daha yeni mesajlar yüklenir" : "Kayıtların sonu"));
+  log.replaceChildren(...out.flat(2).filter(Boolean));
+  const same = anchor && log.querySelector(`.line[data-id="${CSS.escape(anchor.dataset.id)}"]`);
+  if (same) log.scrollTop += same.getBoundingClientRect().top - top;  // yeniden çizilince okuduğun yer kaymasın
+}
+
+// Seçilen anın (ya da hedef mesajın) çevresi yüklenir; hedef varsa ortaya, yoksa (en son) en alta gelinir.
+async function jump() {
+  if (!S.ch) return;
+  S.busy = true; S.msgs = []; S.open.clear(); drawLog();
+  const q = new URLSearchParams({ ch: S.ch, before: 150, after: S.at || S.target ? 150 : 0 });
+  if (S.target) q.set("id", S.target); else if (S.at) q.set("at", S.at);
+  try {
+    S.msgs = (await api("/api/chatlog?" + q)).messages;
+    S.older = true; S.newer = !!(S.at || S.target);
+  } catch (e) { $("log").replaceChildren(h("div", { class: "empty err" }, e.message)); S.busy = false; return; }
+  S.busy = false;
+  drawLog();
+  const log = $("log"), t = S.target && log.querySelector(`.line[data-id="${CSS.escape(S.target)}"]`);
+  if (t) t.scrollIntoView({ block: "center" });
+  else if (S.at) {  // seçilen saatteki ilk satır en üste (toplanmış satırın içindeyse yığının satırı)
+    const el = [...log.querySelectorAll(".line")].find(l => (S.msgs.find(m => m.id === l.dataset.id)?.at ?? 0) >= S.at);
+    el ? el.scrollIntoView({ block: "start" }) : log.scrollTop = log.scrollHeight;
+  }
+  else log.scrollTop = log.scrollHeight;
+}
+
+async function more(older) {
+  if (S.busy || !S.msgs.length || !(older ? S.older : S.newer)) return;
+  S.busy = true;
+  const edge = older ? S.msgs[0] : S.msgs[S.msgs.length - 1];
+  try {
+    const got = (await api("/api/chatlog?" + new URLSearchParams({ ch: S.ch, at: edge.at, before: older ? 200 : 0, after: older ? 0 : 200 }))).messages;
+    const seen = new Set(S.msgs.map(m => m.id)), add = got.filter(m => !seen.has(m.id));
+    if (older) { S.msgs = add.concat(S.msgs); S.older = got.length >= 200; }
+    else { S.msgs = S.msgs.concat(add); S.newer = got.length >= 200; }
+  } catch (e) {}
+  S.busy = false;
+  drawLog(true);
+}
+$("log").addEventListener("scroll", () => {
+  const l = $("log");
+  if (l.scrollTop < 300) more(true);
+  else if (l.scrollHeight - l.scrollTop - l.clientHeight < 300) more(false);
+});
+
+async function search(append) {
+  drawBar();
+  if (!S.q && !S.user) { S.hits = []; return drawHits(); }
+  const q = new URLSearchParams({ ch: S.ch, q: S.q, user: S.user });
+  if (append && S.hits.length) q.set("before", S.hits[S.hits.length - 1].at);
+  if (!append) { S.hits = []; drawHits("Aranıyor…"); }
+  try {
+    const r = await api("/api/chatlog?" + q);
+    S.hits = append ? S.hits.concat(r.results) : r.results; S.more = r.more;
+    drawHits();
+  } catch (e) { drawHits(e.message); }
+}
+function drawHits(note) {
+  const box = $("results");
+  box.hidden = !(S.q || S.user);
+  if (box.hidden) return;
+  box.replaceChildren(
+    h("div", { class: "head" }, h("span", null, note || `${S.hits.length}${S.more ? "+" : ""} sonuç · ${S.ch}`)),
+    ...(!note && !S.hits.length ? [h("div", { class: "empty" }, "Sonuç yok.")] : []),
+    ...S.hits.map(m => h("div", { class: "hit" + (m.id === S.target ? " on" : ""), onclick: () => { S.target = m.id; S.at = 0; drawHits(); jump(); } },
+      h("div", { class: "t" }, short(m.at), " · ", h("b", { style: `color:${color(m.username)}` }, m.username)),
+      h("div", { class: m.deleted ? "err" : "" }, content(m.content)))),
+    S.more && h("div", { class: "edge" }, h("button", { class: "btn", onclick: () => search(true) }, "Daha eski sonuçlar")));
+}
+
+(async () => {
+  try {
+    S.channels = (await api("/api/channels")).map(c => c.slug.toLowerCase());
+  } catch (e) { return $("log").replaceChildren(h("div", { class: "empty err" }, e.message)); }
+  S.ch = S.channels.includes(S.ch.toLowerCase()) ? S.ch.toLowerCase() : (() => { try { return window.parent.currentSlug?.()?.toLowerCase(); } catch (e) {} })() || S.channels[0] || "";
+  if (!S.channels.includes(S.ch)) S.ch = S.channels[0] || "";
+  drawBar();
+  if (!S.ch) return $("log").replaceChildren(h("div", { class: "empty" }, "Panelde kanal ekli değil."));
+  jump();
+})();
+// Panel başka bir mesajın çevresini açmak isteyince sayfa yeniden yüklenmeden gider.
+window.openAt = (ch, id, at) => { S.ch = String(ch).toLowerCase(); S.target = id || null; S.at = id ? 0 : +at || 0; drawBar(); jump(); };
+</script>
+</body>
+</html>

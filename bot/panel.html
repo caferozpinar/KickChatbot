@@ -190,7 +190,7 @@ const NAV = [
   ["Kurallar", [["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["model", "Yapay zekâ"]]],
   ["Kanal botu", [["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["odul", "Sadakat ödülleri"]]],
   ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"], ["dikkat", "Dikkat (deneysel)"]]],
-  ["Kayıt", [["inceleme", "İnceleme"], ["notgir", "Not gir"], ["kayit", "Kayıtlar"]]],
+  ["Kayıt", [["inceleme", "İnceleme"], ["notgir", "Not gir"], ["kayit", "Kayıtlar"], ["chatlog", "Chat kayıtları"]]],
   ["Diğer", [["aktar", "Ayar aktarma"]]],
 ];
 // Açılıp kapatılabilen modüller: sayfa -> açık/kapalı ayarı. Kapalı modülün sekmesi menüde soluk görünür.
@@ -887,6 +887,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       h("p", { class: "hint" }, "Durum: son ban/timeout'a göre; kullanıcı chate yeniden yazınca boşalır. Silinen mesaj: bot, panel, geçici moderatörler ve diğer moderatörlerin sildikleri.")];
   },
   profil() { return [profFrame]; },
+  chatlog() { return [logFrame]; },
   crossban() { return [crossFrame]; },
   dikkat() {
     return [...head("Dikkat (deneysel)", "Chat hızlıyken gözden kaçabilecek riskli mesajlar: kişiye hakaret, meta, yönlendirme, chat içi kavga. Bot burada aksiyon almaz, karar senin. " +
@@ -1079,8 +1080,8 @@ function render() {
     ...(status.kicklog_down ? [h("span", { class: "pill bad", title: "Kicklog'un kendi arızası. Bekleyenler düzelince kendiliğinden taranır." },
       "Kicklog araması çalışmıyor" + (status.scans ? ` · ${status.scans} kişi bekliyor` : ""))] : []));
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
-  document.body.classList.toggle("wide", page === "chat" || page === "profil" || page === "crossban" || page === "dikkat");
-  const frame = { chat: chatFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
+  document.body.classList.toggle("wide", page === "chat" || page === "chatlog" || page === "profil" || page === "crossban" || page === "dikkat");
+  const frame = { chat: chatFrame, chatlog: logFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
   if (!(frame && $("main").contains(frame) && (page !== "dikkat" || drawnCh === current()?.slug))) {  // Dikkat'in ayarı kanala ait: kanal değişince yeniden çiz
     drawnCh = current()?.slug;
     const y = page === drawn ? scrollY : 0;  // aynı sayfa yeniden çizilince (ör. tik atınca) sayfa yukarı atlamasın
@@ -1246,6 +1247,12 @@ for (const f of [profFrame, crossFrame, dikkatFrame]) f.addEventListener("load",
 const mentions = text => text.split(/(@\w+)/).map(t => /^@\w+$/.test(t)
   ? h("a", { class: "mention", href: "#kullanici", title: "Etiketlenen kişinin geçmişi", onclick: e => { e.preventDefault(); openUser(null, t.slice(1)); } }, t) : t);
 const msgText = m => [m.reply && h("span", { class: "rep" }, "↪ ", ...mentions("@" + m.reply.username), ": ", m.reply.content), ...mentions(m.content)];
+// Chat kayıtları: bir kez yüklenir; başka mesajın çevresi istenince sayfa yenilenmeden oraya gider.
+const logFrame = h("iframe", { src: "/chatlog", class: "chatframe", title: "Chat kayıtları" });
+window.openLog = (ch, id, at) => {
+  try { if (logFrame.contentWindow?.openAt) { logFrame.contentWindow.openAt(ch, id, at); return go("chatlog"); } } catch (e) {}
+  logFrame.src = "/chatlog?" + new URLSearchParams({ ch, ...(id ? { id } : { at }) }); go("chatlog");
+};
 function openUser(id, name) { profFrame.src = "/profile?" + new URLSearchParams({ act: 1, name }); go("profil"); }
 // Tarayıcı bildirim iznini yalnızca bir tıklamadan sonra sorabilir.
 document.addEventListener("click", () => { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); }, { once: true });

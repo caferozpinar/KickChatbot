@@ -18,6 +18,7 @@ _SCHEMA = """
     CREATE TABLE IF NOT EXISTS examples(text TEXT PRIMARY KEY, label TEXT, note TEXT, at REAL);
     CREATE TABLE IF NOT EXISTS status(user_id INTEGER PRIMARY KEY, state TEXT, until REAL);
     CREATE INDEX IF NOT EXISTS messages_user ON messages(user_id);
+    CREATE INDEX IF NOT EXISTS messages_at ON messages(at);
     CREATE INDEX IF NOT EXISTS violations_user ON violations(user_id);
 """
 
@@ -115,6 +116,30 @@ def feed(after=0, n=150):
     gone = _q("SELECT id FROM (SELECT id, deleted FROM messages ORDER BY rowid DESC LIMIT 300) WHERE deleted=1")
     top = _q("SELECT COALESCE(MAX(rowid), 0) m FROM messages")[0]["m"]  # yazdırma modu değişince dosya değişir, sıra geri gidebilir
     return {"messages": [{**r, "reply": reply(r)} for r in map(dict, rows[::-1])], "deleted": [r["id"] for r in gone], "max": top}
+
+
+_LOG_COLS = "id, at, user_id, username, content, deleted, reply"
+
+
+def log_window(at, before, after):
+    """Chat kayıtları: at anından önceki 'before' ve o andan itibaren 'after' mesaj, eskiden yeniye (kicklog'dan eklenenler dahil)."""
+    old = _q(f"SELECT {_LOG_COLS} FROM messages WHERE at < ? ORDER BY at DESC LIMIT ?", at, before)[::-1] if before else []
+    new = _q(f"SELECT {_LOG_COLS} FROM messages WHERE at >= ? ORDER BY at LIMIT ?", at, after) if after else []
+    return [{**r, "reply": reply(r)} for r in map(dict, old + new)]
+
+
+def log_search(text="", user="", before=None, n=100):
+    """Chat kayıtlarında arama: içinde text geçen ve/veya user'ın yazdığı mesajlar, yeniden eskiye; before: bu andan eskiler.
+    shortcut: LIKE yalnızca İngilizce harflerde büyük/küçük ayırt etmez ('İ'/'ı' ayrı sayılır); sorun olursa Python tarafında süz."""
+    where, args = ["at < ?"], [before if before is not None else 1e12]
+    if text:
+        where.append("content LIKE ? ESCAPE '\\'")
+        args.append("%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    if user:
+        where.append("username = ? COLLATE NOCASE")
+        args.append(user)
+    rows = _q(f"SELECT {_LOG_COLS} FROM messages WHERE {' AND '.join(where)} ORDER BY at DESC LIMIT ?", *args, n + 1)
+    return [{**r, "reply": reply(r)} for r in map(dict, rows[:n])], len(rows) > n
 
 
 def reply(m):

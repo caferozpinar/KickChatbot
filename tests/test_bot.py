@@ -963,6 +963,22 @@ class Handle(unittest.TestCase):
         db.add_message("live2", 5, "canli", "yeni", False)
         self.assertEqual([m["id"] for m in db.feed(first["max"])["messages"]], ["live2"])  # eklenen eskiler yeni sayılmaz
 
+    def test_chatlog(self, llm, kick):
+        with mock.patch("bot.db.time.time", side_effect=[100.0, 200.0, 300.0, 400.0]):
+            for mid, name, text in (("a", "ali", "selam 100%"), ("b", "veli", "mod spam"), ("c", "Ali", "Mod niye"), ("d", "can", "gg")):
+                db.add_message(mid, 1, name, text, False)
+        ids = lambda rows: [m["id"] for m in rows]
+        self.assertEqual(ids(panel.chatlog({"ch": ["test"], "id": ["c"], "before": ["1"], "after": ["2"]})["messages"]), ["b", "c", "d"])  # mesajın çevresi
+        self.assertEqual(ids(panel.chatlog({"ch": ["test"], "at": ["250"], "before": ["5"], "after": ["0"]})["messages"]), ["a", "b"])
+        r = panel.chatlog({"ch": ["test"], "q": ["mod"]})                 # arama: yeniden eskiye, harf büyüklüğü fark etmez
+        self.assertEqual((ids(r["results"]), r["more"]), (["c", "b"], False))
+        self.assertEqual(ids(panel.chatlog({"ch": ["test"], "user": ["@ali"]})["results"]), ["c", "a"])
+        self.assertEqual(ids(panel.chatlog({"ch": ["test"], "q": ["mod"], "before": ["300"]})["results"]), ["b"])
+        self.assertEqual(ids(panel.chatlog({"ch": ["test"], "q": ["0%"]})["results"]), ["a"])      # % harf olarak aranır
+        self.assertEqual(ids(panel.chatlog({"ch": ["test"], "q": ["_"]})["results"]), [])
+        with self.assertRaises(ValueError):
+            panel.chatlog({"ch": ["yok"]})
+
     def test_removed_clip_setting(self, llm, kick):
         old = copy.deepcopy(TEST_CFG)
         old["clip"] = {"enabled": True, "default_seconds": 30}          # v1.0.24-25'te kaydedilmiş
