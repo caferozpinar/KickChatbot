@@ -135,7 +135,7 @@ function hideInput() {
 }
 
 // ---- sadeleştirme: görünen satırlar. Tek mesaj ya da yığın {kind, msgs}.
-const norm = s => s.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}\[\]:]+/gu, "").replace(/(.)\1+/gu, "$1");
+const norm = s => s.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}\[\]:]+/gu, "").replace(/(\p{L})\1+/gu, "$1");
 const emoteOnly = s => !s.replace(EMOTE, "").trim();
 function rows(msgs) {
   const out = [], recent = new Map();  // aynı mesaj: anahtar -> yığın

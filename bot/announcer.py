@@ -4,6 +4,9 @@ import random, time, traceback
 from . import CFG, CURRENT, STATE, channel, db, kick, slugs
 
 
+SERIES_GAP = 2  # duyurunun devam mesajları arasındaki saniye
+
+
 def pick(last, now, rmin, rmax):
     """last: her duyurunun son atılma zamanı. Süresi dolan (max) öncelikli, yoksa min'i geçenlerden rastgele."""
     overdue = [i for i, t in enumerate(last) if now - t >= rmax]
@@ -28,13 +31,16 @@ def turn(last, on, mode):
         except Exception:
             if mode != "on":  # elle açıkken yayın durumu okunamasa da duyuru atılır
                 raise
-        texts = [m["text"] for m in c["messages"] if m["active"]]
-        if on and mode != "off" and (STATE["live"] or mode == "on") and texts:
-            i = pick([last.get(m, 0.0) for m in texts], time.time(),
+        items = [m for m in c["messages"] if m["active"]]
+        if on and mode != "off" and (STATE["live"] or mode == "on") and items:
+            i = pick([last.get(m["text"], 0.0) for m in items], time.time(),
                      c["repeat_min_minutes"] * 60, c["repeat_max_minutes"] * 60)
             if i is not None:
-                kick.send(texts[i])
-                last[texts[i]] = time.time()
+                kick.send(items[i]["text"])
+                last[items[i]["text"]] = time.time()
+                for part in items[i]["more"]:  # devam mesajları: arka arkaya, chat okunabilsin diye kısa arayla
+                    time.sleep(SERIES_GAP)
+                    kick.send(part)
     except Exception as e:  # ağ hatasında bir sonraki turda tekrar dene
         STATE["error"] = f"{time.strftime('%H:%M')} duyuru: {e}"
         traceback.print_exc()

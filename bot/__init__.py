@@ -60,7 +60,7 @@ SHAPE = {
     "caps": {"enabled": True, "streak": 1, "min_letters": 1, "timeout_minutes": 1, "warning": ""},
     "llm": {"enabled": False, "url": "", "model": "", "context_messages": 1,
             "dry_run": True, "examples": ""},
-    "announcements": {"enabled": True, "gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True}],
+    "announcements": {"enabled": True, "gap_minutes": 1, "repeat_min_minutes": 1, "repeat_max_minutes": 1, "messages": [{"text": "", "active": True, "more": [""]}],  # more: arkasından atılan devam mesajları
                       "adaptive": False, "busy_gap_minutes": 1, "busy_per_minute": 1},
     "spam": {"enabled": False, "similarity_percent": 1, "repeat_count": 1, "min_words": 1, "timeout_minutes": 1, "window_minutes": 1, "warning": ""},
     "commands": {"enabled": True, "cooldown_seconds": 1, "items": [{"trigger": "", "response": ""}]},
@@ -74,7 +74,7 @@ _CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive"),  # birebir 
             "action": ("standard", "delete", "timeout", "ban"),
             "do": ("delete", "timeout", "ban"),
             "target": ("self", "input")}  # ödülün cezası: kullanan kişiye / ödüle yazılan kişiye  # geçici moderatör komutunun işlemi   # standart / yalnızca sil / doğrudan timeout / doğrudan ban
-_LIMITS = {"examples": 20000, "text": 500, "url": 200, "response": 450, "warning": 450, "trigger": 30, "message": 450}  # metin uzunluk sınırları (varsayılan 100)
+_LIMITS = {"examples": 20000, "text": 500, "url": 200, "response": 450, "warning": 450, "trigger": 30, "message": 450, "more": 500}  # metin uzunluk sınırları (varsayılan 100)
 
 
 def _check(value, ref, path, key=""):
@@ -143,7 +143,7 @@ def migrate(cfg):
     cfg["caps"] = {**DEFAULT["caps"], **cfg["caps"]}  # eski dosyada "warning" yok
     cfg["spam"] = {**DEFAULT["spam"], **cfg["spam"]}  # eski dosyada "window_minutes" yok
     cfg["bots"] = {**DEFAULT["bots"], **{k: v for k, v in cfg["bots"].items() if k != "follow_min_days"}}  # eski dosyada "max_messages", "history_check", "welcome_*" yok; follow_min_days v1.0.50-52'de vardı
-    cfg["announcements"]["messages"] = [{"text": m, "active": True} if isinstance(m, str) else m  # eski sürümde düz metindi
+    cfg["announcements"]["messages"] = [{"more": [], **({"text": m, "active": True} if isinstance(m, str) else m)}  # eski sürümde düz metindi; "more" v1.0.70'te geldi
                                         for m in cfg["announcements"]["messages"]]
     cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed", "enabled", "mod_strikes" yok
     for k in ("announcements", "commands", "helpers"):  # eski dosyada "enabled" yok

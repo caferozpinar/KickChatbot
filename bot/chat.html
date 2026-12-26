@@ -79,6 +79,17 @@ button { cursor: pointer; }
 .drawer .da button { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 3px 10px; }
 .drawer .da button.ban { color: var(--danger); } .drawer .da button.ban.sure { background: var(--danger); color: #000; }
 .drawer .db { flex: 1; border: 0; width: 100%; background: var(--bg); }
+/* Filtreler (Chat kayıtlarındakilerin aynısı): emote mesajlarını gizle, aynı mesajları topla, kullanıcı gizle */
+body.no-emo .line.emo { display: none; }
+body.stack .line.dup:not(.shown) { display: none; }
+body:not(.stack) .n { display: none; }
+.n { display: inline-block; font-size: 11px; font-weight: 700; color: #062100; background: var(--accent); border-radius: 99px; padding: 0 7px; margin-left: 6px; cursor: pointer; }
+.line.dup.shown { border-left: 2px solid var(--line); padding-left: 18px; }
+.hideu { background: var(--bg); border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font-size: 13px; width: 150px; outline: none; }
+.hideu:focus { border-color: var(--accent); }
+.chip { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 0 3px 0 9px; color: var(--muted); }
+.chip button { border: 0; background: none; color: var(--muted); padding: 0 3px; }
+.chip button:hover { color: var(--text); }
 .toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 7px 14px; border-radius: 8px; z-index: 40; }
 .toast.err { border-left-color: var(--danger); }
 </style>
@@ -187,6 +198,39 @@ function setAuto(on) {
   if (on) Object.values(cols).forEach(c => { c.list.scrollTop = c.list.scrollHeight; c.more.hidden = true; });
   drawTop();
 }
+// Filtreler bu tarayıcıda saklanır; Chat kayıtları sayfasınınkinden ayrı.
+const F = { emotes: localStorage.getItem("chat.emotes") === "1", dupes: localStorage.getItem("chat.dupes") === "1", hide: [] };
+try { F.hide = JSON.parse(localStorage.getItem("chat.hide")) || []; } catch (e) {}
+const hideCss = document.head.appendChild(document.createElement("style"));
+function applyFilters() {
+  document.body.classList.toggle("no-emo", F.emotes);
+  document.body.classList.toggle("stack", F.dupes);
+  hideCss.textContent = F.hide.map(n => `.line[data-u="${CSS.escape(n)}"]{display:none}`).join("\n");
+  try { ["emotes", "dupes"].forEach(k => localStorage.setItem("chat." + k, F[k] ? "1" : "0")); localStorage.setItem("chat.hide", JSON.stringify(F.hide)); } catch (e) {}
+}
+const setHide = list => { F.hide = [...new Set(list)]; applyFilters(); drawTop(); };
+// Yazarken üst çubuk 5 sn'de bir yeniden çizilir: kutu bir kez kurulur, yazılan kaybolmaz.
+const hideBox = h("input", { class: "hideu", maxlength: 50, placeholder: "Kullanıcıyı gizle (Enter)",
+  onkeydown: e => { const n = hideBox.value.trim().replace(/^@/, "").toLowerCase(); if (e.key === "Enter" && n) { hideBox.value = ""; setHide([...F.hide, n]); } } });
+const EMOTE = /\[emote:\d+:[^\]]*\]/g;
+const emoteOnly = s => !s.replace(EMOTE, "").trim();
+const norm = s => s.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}\[\]:]+/gu, "").replace(/(\p{L})\1+/gu, "$1");  // tekrar eden harf teke iner (aynennn ~ aynen); rakam inmez
+// Aynı mesaj: 1 dk içinde tekrar yazılan, ilk yazıldığı satırda ×N sayılır; sayıya tıklayınca tekrarlar açılır.
+function stack(col, m, el) {
+  const key = norm(m.content);
+  if (!key || emoteOnly(m.content)) return;
+  const g = col.seen.get(key);
+  if (!g || m.at - g.at > 60 || !g.el.isConnected || F.hide.includes(g.el.dataset.u))  // ilk yazan gizliyse tekrarlar onunla kaybolmasın
+    return void col.seen.set(key, { el, at: m.at, n: 1, badge: null });
+  g.at = m.at; g.n++;
+  el.classList.add("dup"); el.dataset.of = g.el.dataset.id;
+  if (g.el.classList.contains("open")) el.classList.add("shown");
+  g.badge ??= g.el.appendChild(h("span", { class: "n", title: "Tekrarları göster/gizle", onclick: () => {
+    const open = g.el.classList.toggle("open");
+    col.list.querySelectorAll(`.line.dup[data-of="${CSS.escape(g.el.dataset.id)}"]`).forEach(l => l.classList.toggle("shown", open));
+  } }));
+  g.badge.textContent = "×" + g.n;
+}
 let order = [], dragged = null;  // sütun sırası: kanal çipleri sürüklenerek değişir, bu tarayıcıda saklanır
 try { order = JSON.parse(localStorage.getItem("chat.order")) || []; } catch (e) {}
 const sorted = list => [...list].sort((a, b) => {
@@ -241,7 +285,7 @@ function lineEl(ch, m) {
     ["Ban (bu kanal)", () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)],
     ...(crossOn(ch) ? [["Cross ban (bütün kanallar)", () => act(ch, { action: "crossban", user_id: m.user_id }, `${m.username} cross ban`)]] : [])]) }, icon("ban"));
   const r = m.reply;
-  return h("div", { class: "line" + (m.deleted ? " del" : ""), "data-id": m.id, title: clock(m.at) },
+  return h("div", { class: "line" + (m.deleted ? " del" : "") + (emoteOnly(m.content) ? " emo" : ""), "data-id": m.id, "data-u": m.username.toLowerCase(), title: clock(m.at) },
     r && h("span", { class: "rep", title: `${r.username}: ${r.content}` }, "↪ ", h("button", { class: "mention", onclick: () => openUser(ch, null, r.username) }, "@" + r.username), ": ", content(r.content)),
     h("span", { class: "qa" },
       !watchOn(ch) && [h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban],
@@ -360,7 +404,13 @@ function drawTop() {
           layout();
         } }), c.slug);
     }),
-    h("label", { class: "pick auto" + (auto ? " on" : ""), title: "Kapalıyken yeni mesaj gelse de chat kaymaz" },
+    h("label", { class: "pick auto" + (F.emotes ? " on" : ""), title: "Yalnızca emote'tan oluşan mesajlar gösterilmez" },
+      h("input", { type: "checkbox", checked: F.emotes, onchange: e => { F.emotes = e.target.checked; applyFilters(); drawTop(); } }), "Emote mesajlarını gizle"),
+    h("label", { class: "pick" + (F.dupes ? " on" : ""), title: "1 dakika içinde tekrar yazılan aynı mesaj ilk yazıldığı satırda sayılır (ör. ×12)" },
+      h("input", { type: "checkbox", checked: F.dupes, onchange: e => { F.dupes = e.target.checked; applyFilters(); drawTop(); } }), "Aynı mesajları topla"),
+    hideBox,
+    ...F.hide.map(n => h("span", { class: "chip" }, n, h("button", { title: "Göster", onclick: () => setHide(F.hide.filter(x => x !== n)) }, "×"))),
+    h("label", { class: "pick" + (auto ? " on" : ""), title: "Kapalıyken yeni mesaj gelse de chat kaymaz" },
       h("input", { type: "checkbox", checked: auto, onchange: e => setAuto(e.target.checked) }), "Otomatik kaydır"),
     ]);
 }
@@ -396,8 +446,8 @@ async function pullOnce(slug, col) {
   const gone = new Set(r.deleted);
   col.list.querySelectorAll(".line:not(.del)").forEach(l => { if (gone.has(l.dataset.id)) l.classList.add("del"); });
   if (!r.messages.length) return;
-  if (!col.after) col.list.replaceChildren();
-  col.list.append(...r.messages.map(m => lineEl(slug, m)));
+  if (!col.after) { col.list.replaceChildren(); col.seen = new Map(); }
+  for (const m of r.messages) { const el = col.list.appendChild(lineEl(slug, m)); stack(col, m, el); }
   col.after = col.after ? r.messages[r.messages.length - 1].seq : r.max;  // ilk yükleme zamana göre sıralı: kaldığı yer en büyük sıra
   if (!col.hover && auto) while (col.list.children.length > MAX) col.list.firstChild.remove();
   if (!follow(col)) col.more.hidden = false;
@@ -443,6 +493,7 @@ function gone() {
   try { (window.top || window).close(); } catch (e) {}
   document.body.replaceChildren(h("div", { class: "empty" }, "Bot kapandı. Bu pencereyi kapatabilirsin."));
 }
+applyFilters();
 (async () => {
   await refreshChannels();
   layout();

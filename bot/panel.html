@@ -761,10 +761,15 @@ ${msgs.map(m => "- " + m).join("\n")}`;
         list.length ? list.map((m, i) => {
           return h("div", { class: "row", style: "margin-bottom:12px;align-items:flex-start" },
             h("input", { type: "checkbox", checked: m.active, title: "Açıkken bu duyuru atılır", onchange: e => { m.active = e.target.checked; markDirty(); } }),
-            emoteText(m.text, v => { m.text = v; markDirty(); }, 500),
+            h("div", { class: "grow" }, emoteText(m.text, v => { m.text = v; markDirty(); }, 500),
+              m.more.map((p, j) => h("div", { class: "row", style: "margin-top:8px;align-items:flex-start" },
+                h("span", { class: "hint", style: "flex:none;padding-top:8px", title: "Duyurudan sonra sırayla atılır" }, `↳ ${j + 2}.`),
+                emoteText(p, v => { m.more[j] = v; markDirty(); }, 500),
+                h("button", { class: "x", title: "Devam mesajını sil", onclick: () => { m.more.splice(j, 1); markDirty(); render(); } }, "×"))),
+              h("button", { class: "btn small", style: "margin-top:6px", title: "Bu duyurudan hemen sonra (2 sn arayla) atılacak bir mesaj daha", onclick: () => { m.more.push("Devam mesajı"); markDirty(); render(); } }, "+ Devam mesajı")),
             h("button", { class: "x", title: "Sil", onclick: () => { list.splice(i, 1); markDirty(); render(); } }, "×"));
         }) : h("div", { class: "empty", style: "margin-bottom:10px" }, "Duyuru yok; bot chate bir şey yazmaz."),
-        h("button", { class: "btn", onclick: () => { list.push({ text: "Yeni duyuru", active: true }); markDirty(); render(); } }, "Duyuru ekle")),
+        h("button", { class: "btn", onclick: () => { list.push({ text: "Yeni duyuru", active: true, more: [] }); markDirty(); render(); } }, "Duyuru ekle")),
       card("Zamanlama", h("div", { class: "grid" },
         num("announcements.gap_minutes", "İki duyuru arası (dk)"),
         num("announcements.repeat_min_minutes", "Aynı duyuru en erken (dk)", "Bu süre dolmadan aynı duyuru tekrar atılmaz."),

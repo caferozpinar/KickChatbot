@@ -21,7 +21,7 @@ TEST_CFG = {
     "caps": {"enabled": True, "streak": 5, "min_letters": 4, "timeout_minutes": 5, "warning": "bağırma"},
     "llm": {"enabled": True, "url": "http://localhost:11434", "model": "m", "context_messages": 5,
             "dry_run": True, "examples": ""},
-    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True}],
+    "announcements": {"enabled": True, "gap_minutes": 5, "repeat_min_minutes": 20, "repeat_max_minutes": 40, "messages": [{"text": "a", "active": True, "more": ["b"]}],
                       "adaptive": False, "busy_gap_minutes": 2, "busy_per_minute": 20},
     "spam": {"enabled": True, "similarity_percent": 80, "repeat_count": 3, "min_words": 3, "timeout_minutes": 5, "window_minutes": 5, "warning": "spam yapma"},
     "bots": {"enabled": True, "similarity_percent": 80, "max_messages": 3, "history_check": False, "network": False, "auto_cross": False, "welcome_enabled": False, "welcome_sender": "KarsilamaBot", "welcome_text": "", "follow_check": False, "follow_max_level": 3,
@@ -176,7 +176,8 @@ class Rules(unittest.TestCase):
         for path, bad in ((("caps", "streak"), 0), (("caps", "streak"), "5"), (("caps", "streak"), True), (("spam", "repeat_count"), 1),
                           (("blacklist", "timeout_minutes"), 10081), (("channel",), "yok"),
                           (("channels",), [{"slug": "../x", "chatroom_id": 1, "broadcaster_user_id": 1}]),
-                          (("announcements", "messages"), [{"text": "x" * 501, "active": True}]), (("channel",), ""),
+                          (("announcements", "messages"), [{"text": "x" * 501, "active": True, "more": []}]),
+                          (("announcements", "messages"), [{"text": "x", "active": True, "more": ["x" * 501]}]), (("channel",), ""),
                           (("commands", "items"), [{"trigger": "iki kelime", "response": "x"}])):
             cfg = copy.deepcopy(TEST_CFG)
             target = cfg
@@ -465,6 +466,17 @@ class Handle(unittest.TestCase):
         db.log(78, "Normal", "blacklist", 1, "delete", "x", [])
         self.assertEqual([u["username"] for u in db.users(kinds=["suspect"])], ["Izlenen"])
         self.assertEqual([u["username"] for u in db.users(kinds=["-suspect"])], ["Normal"])
+
+    def test_announce_series(self, llm, kick):
+        STATE["live"] = True
+        kick.is_live.return_value = True
+        with mock.patch.object(announcer.time, "sleep") as sleep, mock.patch.object(announcer, "kick", kick):  # Kick'e gerçekten gidilmez
+            announcer.turn({}, True, "auto")                         # duyuru, sonra devam mesajı arayla
+        self.assertEqual(kick.send.call_args_list, [mock.call("a"), mock.call("b")])
+        sleep.assert_called_once_with(announcer.SERIES_GAP)
+        old = copy.deepcopy(TEST_CFG)
+        old["announcements"]["messages"] = [{"text": "eski", "active": True}, "çok eski"]  # devam mesajı yokken kaydedilmiş
+        self.assertEqual([m["more"] for m in validate(migrate(old))["announcements"]["messages"]], [[], []])
 
     def test_announce_mode_kept(self, llm, kick):
         archive._q("DELETE FROM announce")
