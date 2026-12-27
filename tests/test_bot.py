@@ -31,7 +31,7 @@ TEST_CFG = {
     "helpers": {"enabled": True, "nicks": ["ali"], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 7}]},
     "rewards": {"enabled": True, "items": [{"title": "TO", "target": "input", "minutes": 10, "message": "@{kullanıcı} @{hedef} kişisini yürüyüşe gönderdi: {yazı}", "protect": True},
                                            {"title": "uyku servisi", "target": "self", "minutes": 480, "message": "iyi geceler {kullanıcı}", "protect": True}]},
-    "dikkat": {"enabled": False, "budget": 1},
+    "dikkat": {"enabled": False, "budget": 1, "risk": 50},
 }
 
 
@@ -1266,9 +1266,11 @@ class Dikkat(unittest.TestCase):
         dikkat.selftest()
 
     def test_config(self):
-        self.assertEqual(validate(migrate({}))["dikkat"], {"enabled": False, "budget": 1})   # eski ayar dosyası: kapalı başlar
-        with self.assertRaises(ValueError):
-            validate({**migrate({}), "dikkat": {"enabled": True, "budget": 0}})
+        self.assertEqual(validate(migrate({}))["dikkat"], {"enabled": False, "budget": 1, "risk": 50})   # eski ayar dosyası: kapalı başlar
+        self.assertEqual(migrate({"dikkat": {"enabled": True, "budget": 2}})["dikkat"], {"enabled": True, "budget": 2, "risk": 50})  # risk'siz eski ayar
+        for bad in ({"enabled": True, "budget": 0, "risk": 50}, {"enabled": True, "budget": 1, "risk": 0}):
+            with self.assertRaises(ValueError):
+                validate({**migrate({}), "dikkat": bad})
 
     def test_teach(self):
         db.add_message("m1", 5, "ali", "pc parası yavaştan çıkıyo", False)
@@ -1279,6 +1281,50 @@ class Dikkat(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dikkat.teach("test", mid, label)
 
+    def test_marks(self):
+        for i in range(4):
+            db.add_message(f"k{i}", 10 + i, f"u{i}", f"mesaj {i}", False)
+        row = lambda i: {"id": f"k{i}", "user_id": 10 + i, "username": f"u{i}", "content": f"mesaj {i}"}
+        db.log(10, "u0", "hedefli", 0, "inceleme", "x", [row(3), row(0)], "open")   # kanıtın son mesajı işaretlenir
+        db.log(11, "u1", "bot", 0, "delete", "x (eski kullanıcı)", [row(1)], "open")
+        db.log(12, "u2", "hedefli", 0, "serbest", "x", [row(2)])                    # modelin kararı: renk yok
+        dikkat._add({"ch": "test", "message_id": "k3", "why": ["risk %80"]})
+        dikkat._add({"ch": "test", "message_id": "k2", "card": "pile1"})             # kart: renk yok
+        self.assertEqual(panel.feed({"ch": ["test"]})["marks"], {"k3": "dikkat", "k0": "hedefli", "k1": "bot"})
+        with mock.patch("bot._write"):
+            panel.ROUTES["/api/dikkat/risk"]({"ch": "test", "risk": 70})
+            self.assertEqual(CFG["dikkat"]["risk"], 70)
+            with self.assertRaises(ValueError):
+                panel.ROUTES["/api/dikkat/risk"]({"ch": "test", "risk": 0})
+        self.assertEqual(panel.channels_state()[0]["risk"], 70)
+
+    def test_replay(self):
+        bad, good = ["ozzan çöpe otur", "salak ozzan sus"], ["bugün yayın güzel", "kolay gelsin herkese"]
+        m = risk.Model().train([(risk.features(t, dikkat.key(t)[1]), y) for y, ts in ((1, bad), (0, good)) for t in ts * 20], lr=0.1, l2=0)
+        for i, t in enumerate(["salak ozzan sus", "kolay gelsin herkese", "[emote:1:x]", "mod yazısı", "eski"]):
+            db.add_message(f"r{i}", 10 + i, f"k{i}", t, i == 3)
+        db._con().execute("UPDATE messages SET at = CAST(substr(id, 2) AS REAL) + 100")  # r0 100, r1 101, ... r4 104
+        db._con().execute("UPDATE messages SET at = 50 WHERE id = 'r4'")                 # yayından önce
+        dikkat.teach("test", "r1", "0", train=False)                                       # işaretlenir, eğitilmez
+        dikkat.teach("test", "r1", "R", train=False)                                       # aynı metin: etiket değişir, çoğalmaz
+        self.assertEqual([r["label"] for r in json.loads(dikkat.LABELS.read_text())], ["R"])
+        dikkat.retrain.assert_not_called()
+        self.assertEqual(dikkat.status()["pending"], 2)
+        dikkat.train()
+        dikkat.retrain.assert_called_once()
+        self.assertEqual(dikkat.status()["pending"], 0)
+        with mock.patch.object(dikkat, "_model", m):
+            rows = dikkat.replay(100, 200, 0, "")
+            self.assertEqual([r["id"] for r in rows], ["r0", "r1", "r2", "r3"])
+            self.assertGreater(rows[0]["risk"], 50)
+            self.assertLess(rows[1]["risk"], 50)
+            self.assertEqual([r["risk"] for r in rows[2:]], [None, None])                # emote ve muaf puanlanmaz
+            self.assertEqual([r["known"] for r in rows], [False, True, False, False])     # r1'in metni etiketli
+            self.assertEqual([r["id"] for r in dikkat.replay(100, 200, 101, "r1", 1)], ["r2"])  # kaldığı yerden
+        with mock.patch.object(panel.kick, "videos", return_value=[{"start": 99, "end": 102, "title": "a"}, {"start": 300, "end": 400, "title": "b"}]):
+            r = panel.replay_streams({"ch": ["test"]})
+        self.assertEqual(r["streams"], [{"start": 99, "end": 102, "title": "a", "messages": 3}])  # mesajı olmayan yayın listelenmez
+
     def test_feed(self):
         bad, good = ["ozzan çöpe otur", "salak ozzan sus"], ["bugün yayın güzel", "kolay gelsin herkese"]
         m = risk.Model().train([(risk.features(t, dikkat.key(t)[1]), y) for y, ts in ((1, bad), (0, good)) for t in ts * 20], lr=0.1, l2=0)
@@ -1286,7 +1332,7 @@ class Dikkat(unittest.TestCase):
         with mock.patch.object(dikkat, "_model", m):
             dikkat.feed("test", ev(0, "salak ozzan sus"))            # kapalı: hiçbir şey yapmaz
             self.assertEqual(dikkat._watch, {})
-            CFG["dikkat"] = {"enabled": True, "budget": 1}
+            CFG["dikkat"] = {"enabled": True, "budget": 1, "risk": 50}
             with mock.patch.object(dikkat.threading, "Thread") as th:         # ilk mesaj kanal geçmişini okumayı başlatır
                 dikkat.feed("test", ev(1, "salak ozzan sus"))
             self.assertEqual(dikkat._watch, {"test": "hazırlanıyor"})

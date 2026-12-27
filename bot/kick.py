@@ -246,6 +246,18 @@ def user_card(name):
     return {"id": d["id"], "username": d["username"], "level": level, "created": created}
 
 
+def videos(slug):
+    """Kanalın yayın kayıtları [{start, end, title}] (epoch, yeniden eskiye); süren yayın (süresi 0) atlanır.
+    shortcut: kick.com'un resmi olmayan uç noktası, yalnızca son kayıtları verir; bozulursa yayın değerlendirmede liste gelmez."""
+    out = []
+    for v in _http("GET", f"https://kick.com/api/v2/channels/{urllib.parse.quote(slug)}/videos", agent="Mozilla/5.0") or []:
+        if not v.get("duration") or not v.get("start_time"):
+            continue
+        start = datetime.datetime.fromisoformat(v["start_time"]).replace(tzinfo=datetime.timezone.utc).timestamp()
+        out.append({"start": start, "end": start + v["duration"] / 1000, "title": v.get("session_title") or ""})
+    return out
+
+
 def subscriber_badges():
     """Kanalın abone rozetleri [{months, src}], aya göre artan; kanal tanımlamadıysa boş. Saatte bir yenilenir."""
     got = _badge_cache.get(current())

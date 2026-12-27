@@ -189,7 +189,7 @@ const NAV = [
   ["Ana", [["kurulum", "Kurulum"], ["genel", "Genel"]]],
   ["Kurallar", [["kelime", "Yasaklı kelimeler"], ["caps", "Büyük harf"], ["spam", "Spam koruması"], ["bot", "Reklam botları"], ["model", "Yapay zekâ"]]],
   ["Kanal botu", [["duyuru", "Duyurular"], ["komut", "Komutlar"], ["yardimci", "Geçici moderatörler"], ["odul", "Sadakat ödülleri"]]],
-  ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"], ["dikkat", "Dikkat (deneysel)"]]],
+  ["Takip", [["chat", "Chat"], ["kullanici", "Kullanıcılar"], ["profil", "Kullanıcı geçmişi"], ["karaliste", "Kara liste"], ["crossban", "Cross ban"], ["dikkat", "Dikkat (deneysel)"], ["replay", "Yayın değerlendirme"]]],
   ["Kayıt", [["inceleme", "İnceleme"], ["notgir", "Not gir"], ["kayit", "Kayıtlar"], ["chatlog", "Chat kayıtları"]]],
   ["Diğer", [["aktar", "Ayar aktarma"]]],
 ];
@@ -366,7 +366,7 @@ const XFER = [
   ["Geçici moderatörler", [["helpers.enabled", "Açık/kapalı"], ["helpers.nicks", "Kişiler", true], ["helpers.commands", "Komutlar"]]],
   ["Sadakat ödülleri", [["rewards.enabled", "Açık/kapalı"], ["rewards.items", "Ödül listesi"]]],
   ["Yapay zekâ", [["llm.enabled", "Açık/kapalı"], ["llm.url", "Ollama adresi", true], ["llm.model", "Model"], ["llm.context_messages", "Bağlam mesaj sayısı"], ["llm.dry_run", "Yazdırma modu"], ["llm.examples", "Örnekler"]]],
-  ["Dikkat (deneysel)", [["dikkat.enabled", "Açık/kapalı"], ["dikkat.budget", "5 dakikada en fazla mesaj"]]],
+  ["Dikkat (deneysel)", [["dikkat.enabled", "Açık/kapalı"], ["dikkat.budget", "5 dakikada en fazla mesaj"], ["dikkat.risk", "Risk eşiği (%)"]]],
 ];
 // Birleştirilebilen listeler: aynı öğe (bu alana göre) iki kez eklenmez. Değer listelerinde öğenin kendisi.
 const MERGE_KEY = { "blacklist.words": "word", "announcements.messages": "text", "commands.items": "trigger", "helpers.commands": "trigger", "rewards.items": "title", "bots.templates": "text", "bots.groups": "text",
@@ -893,12 +893,13 @@ ${msgs.map(m => "- " + m).join("\n")}`;
   },
   profil() { return [profFrame]; },
   chatlog() { return [logFrame]; },
+  replay() { return [replayFrame]; },
   crossban() { return [crossFrame]; },
   dikkat() {
     return [...head("Dikkat (deneysel)", "Chat hızlıyken gözden kaçabilecek riskli mesajlar: kişiye hakaret, meta, yönlendirme, chat içi kavga. Bot burada aksiyon almaz, karar senin. " +
         "Yanlış düşen mesajı \"✗ risksiz\", kaçırılanı \"⚠ riskli\" ile işaretle; model bunu hemen öğrenir. Bu ayar seçili kanala aittir."),
       card(null, toggle("dikkat.enabled", "Bu kanalda Dikkat'i aç", "Açınca kanal geçmişi okunur, ilk uyarılar birkaç saniye sonra gelir."),
-        h("div", { class: "grid" }, num("dikkat.budget", "5 dakikada en fazla kaç mesaj", "Chat hızlandıkça eşik yükselir, Dikkat bu sayının üstüne pek çıkmaz (1-10)."))),
+        h("div", { class: "grid" }, num("dikkat.budget", "5 dakikada en fazla kaç mesaj", "Chat hızlandıkça eşik yükselir, Dikkat bu sayının üstüne pek çıkmaz (1-10)."), num("dikkat.risk", "Risk eşiği (%)", "Modelin puanı bu yüzde ve üstü olan mesaj Dikkat'e düşer (1-100). Chat penceresinin Ayarlar sekmesinden de değişir."))),
       dikkatFrame];
   },
   aktar() {
@@ -1085,8 +1086,8 @@ function render() {
     ...(status.kicklog_down ? [h("span", { class: "pill bad", title: "Kicklog'un kendi arızası. Bekleyenler düzelince kendiliğinden taranır." },
       "Kicklog araması çalışmıyor" + (status.scans ? ` · ${status.scans} kişi bekliyor` : ""))] : []));
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
-  document.body.classList.toggle("wide", page === "chat" || page === "chatlog" || page === "profil" || page === "crossban" || page === "dikkat");
-  const frame = { chat: chatFrame, chatlog: logFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
+  document.body.classList.toggle("wide", page === "chat" || page === "chatlog" || page === "replay" || page === "profil" || page === "crossban" || page === "dikkat");
+  const frame = { chat: chatFrame, chatlog: logFrame, replay: replayFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
   if (!(frame && $("main").contains(frame) && (page !== "dikkat" || drawnCh === current()?.slug))) {  // Dikkat'in ayarı kanala ait: kanal değişince yeniden çiz
     drawnCh = current()?.slug;
     const y = page === drawn ? scrollY : 0;  // aynı sayfa yeniden çizilince (ör. tik atınca) sayfa yukarı atlamasın
@@ -1254,6 +1255,7 @@ const mentions = text => text.split(/(@\w+)/).map(t => /^@\w+$/.test(t)
 const msgText = m => [m.reply && h("span", { class: "rep" }, "↪ ", ...mentions("@" + m.reply.username), ": ", m.reply.content), ...mentions(m.content)];
 // Chat kayıtları: bir kez yüklenir; başka mesajın çevresi istenince sayfa yenilenmeden oraya gider.
 const logFrame = h("iframe", { src: "/chatlog", class: "chatframe", title: "Chat kayıtları" });
+const replayFrame = h("iframe", { src: "/replay", class: "chatframe", title: "Yayın değerlendirme" });
 window.openLog = (ch, id, at) => {
   try { if (logFrame.contentWindow?.openAt) { logFrame.contentWindow.openAt(ch, id, at); return go("chatlog"); } } catch (e) {}
   logFrame.src = "/chatlog?" + new URLSearchParams({ ch, ...(id ? { id } : { at }) }); go("chatlog");

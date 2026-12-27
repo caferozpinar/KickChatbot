@@ -2,7 +2,7 @@
 import http.server, json, os, re, threading, time, urllib.parse
 from pathlib import Path
 
-from . import archive, autostart, crossban, dikkat, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_running, slugs, validate
+from . import archive, autostart, crossban, dikkat, update, CFG, CURRENT, ROOT, STATE, VERSION, channel, db, kick, kicklog, llm, moderation, rules, save, select, selected, set_dikkat_risk, set_running, slugs, validate
 
 PORT = 8765
 PAGE = Path(__file__).with_name("panel.html")
@@ -11,6 +11,7 @@ CROSS = Path(__file__).with_name("crossban.html")
 CHAT = Path(__file__).with_name("chat.html")
 DIKKAT = Path(__file__).with_name("dikkat.html")
 CHATLOG = Path(__file__).with_name("chatlog.html")
+REPLAY = Path(__file__).with_name("replay.html")
 
 
 def state():
@@ -282,7 +283,8 @@ def channels_state():
     out = []
     for c in list(ROOT["channels"]):
         CURRENT.set(c["slug"].lower())
-        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"], "cross_ban": CFG["cross_ban"], "watch": CFG["watch"]})
+        out.append({"slug": c["slug"], "running": STATE["running"], "chat": STATE["chat"], "live": STATE["live"], "dry_run": CFG["dry_run"], "cross_ban": CFG["cross_ban"], "watch": CFG["watch"],
+                    "dikkat": CFG["dikkat"]["enabled"], "risk": CFG["dikkat"]["risk"]})
     return out
 
 
@@ -303,12 +305,38 @@ def chatlog(query):
 
 def feed(query):
     _use(query["ch"][0])
-    return db.feed(int(query.get("after", ["0"])[0]))
+    marks = {**{i: "dikkat" for i in dikkat.marked(query["ch"][0].lower())}, **db.review_marks()}  # inceleme rengi Dikkat'inkinin önüne geçer
+    return {**db.feed(int(query.get("after", ["0"])[0])), "marks": marks}
 
 
 def dikkat_label(body):
     _use(body["ch"])
     dikkat.teach(body["ch"], body["message_id"], body["label"])
+
+
+def replay_streams(query):
+    """Yayın değerlendirme: kanalın Kick'teki yayın kayıtları, her birinde botun kaydettiği mesaj sayısıyla (mesajı olmayan atlanır)."""
+    _use(query["ch"][0])
+    out = []
+    for v in kick.videos(query["ch"][0].lower()):
+        n = db._q("SELECT COUNT(*) FROM messages WHERE imported=0 AND at BETWEEN ? AND ?", v["start"], v["end"])[0][0]
+        if n:
+            out.append({**v, "messages": n})
+    first = db._q("SELECT MIN(at) FROM messages WHERE imported=0")[0][0]
+    return {"streams": out, "first": first}
+
+
+def replay(query):
+    _use(query["ch"][0])
+    one = lambda k, d="": query.get(k, [d])[0]
+    return {"messages": dikkat.replay(float(one("from")), float(one("to")), float(one("at", "0")), one("id"), min(int(one("n", "500")), 2000)),
+            **dikkat.status()}
+
+
+def replay_mark(body):
+    _use(body["ch"])
+    dikkat.teach(body["ch"], body["message_id"], body["label"], train=False)
+    return dikkat.status()
 
 
 def dikkat_state(query):
@@ -507,7 +535,7 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/dikkat/label": dikkat_label, "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/dikkat/label": dikkat_label, "/api/replay/mark": replay_mark, "/api/dikkat/risk": lambda b: _use(b["ch"]) or set_dikkat_risk(b["risk"]), "/api/replay/train": lambda b: dikkat.train() or dikkat.status(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -533,8 +561,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if _bye and url.path in ("/api/state", "/api/feed"):  # panel yenilendi ya da chat penceresi hâlâ açık: kapanma
             _bye.cancel()
-        if url.path in ("/", "/chat", "/profile", "/crossban", "/dikkat", "/chatlog"):
-            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS, "/dikkat": DIKKAT, "/chatlog": CHATLOG}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
+        if url.path in ("/", "/chat", "/profile", "/crossban", "/dikkat", "/chatlog", "/replay"):
+            body = {"/": PAGE, "/chat": CHAT, "/profile": PROFILE, "/crossban": CROSS, "/dikkat": DIKKAT, "/chatlog": CHATLOG, "/replay": REPLAY}[url.path].read_bytes().replace(b"{{VERSION}}", VERSION.encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -577,6 +605,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, chatlog(urllib.parse.parse_qs(url.query)))
             except (KeyError, ValueError, IndexError) as e:
                 self._json(400, {"error": str(e) or "Geçersiz istek"})
+        elif url.path in ("/api/replay", "/api/replay/streams"):
+            try:
+                self._json(200, (replay if url.path == "/api/replay" else replay_streams)(urllib.parse.parse_qs(url.query)))
+            except (KeyError, ValueError, IndexError) as e:
+                self._json(400, {"error": str(e) or "Geçersiz istek"})
+            except Exception as e:  # Kick'e ulaşılamadı
+                self._json(502, {"error": str(e)})
         elif url.path == "/api/dikkat":
             try:
                 self._json(200, dikkat_state(urllib.parse.parse_qs(url.query)))

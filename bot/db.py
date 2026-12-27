@@ -118,6 +118,19 @@ def feed(after=0, n=150):
     return {"messages": [{**r, "reply": reply(r)} for r in map(dict, rows[::-1])], "deleted": [r["id"] for r in gone], "max": top}
 
 
+def review_marks(hours=6):
+    """Chat penceresinin renkleri: son saatlerde incelemeye düşen mesajlar {mesaj id: 'hedefli' | 'bot'}.
+    Hedefli kelimede karar sana kalmışsa action 'inceleme'; reklam botunda eski kullanıcı ban yerine incelemeye düşer (action 'delete').
+    Kanıtın son mesajı, kararın verildiği mesajdır."""
+    out = {}
+    for r in _q("SELECT rule, evidence FROM violations WHERE at > ? AND ((rule = 'hedefli' AND action = 'inceleme') OR (rule = 'bot' AND action = 'delete'))",
+                time.time() - hours * 3600):
+        ev = json.loads(r["evidence"] or "[]")
+        if ev:
+            out[ev[-1]["id"]] = r["rule"]
+    return out
+
+
 _LOG_COLS = "id, at, user_id, username, content, deleted, reply"
 
 

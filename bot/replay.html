@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yayın değerlendirme</title>
+<style>
+:root {
+  --bg: #0b0e0f; --panel: #14181a; --raised: #1b2023; --line: #262d31; --text: #e8ecee; --muted: #8b979d;
+  --accent: #53fc18; --accent-ink: #062100; --danger: #ff5f5f; --warn: #ffb84d; --radius: 10px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); flex: none; }
+input[type=number], select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; outline: none; color-scheme: dark; }
+input[type=number] { width: 64px; }
+input:focus, select:focus { border-color: var(--accent); }
+label.f { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.btn { border: 1px solid var(--line); background: var(--raised); padding: 5px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.btn.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+.btn.good { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.sep { width: 1px; align-self: stretch; background: var(--line); }
+.status { color: var(--muted); font-size: 13px; } .status.err { color: var(--warn); }
+.main { flex: 1; display: flex; min-height: 0; }
+.side { width: 300px; flex: none; border-right: 1px solid var(--line); overflow-y: auto; }
+.side h3, .cards h3 { margin: 0; position: sticky; top: 0; background: var(--panel); padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); font-weight: 600; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.stream { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.stream .d { flex: 1; min-width: 0; }
+.stream .s { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stream.now { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.stream.done .d { color: var(--muted); }
+.mini { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 16px; line-height: 1; }
+.mini:hover { color: var(--text); }
+.note { color: var(--muted); font-size: 12px; padding: 8px 12px; }
+.note.err { color: var(--warn); }
+.log { flex: 1; overflow-y: auto; padding: 4px 0 10px; }
+.line { display: flex; gap: 10px; padding: 1px 12px; align-items: baseline; }
+.line .t { flex: none; width: 62px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.line .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line .u { font-weight: 700; }
+.line.del .c { color: var(--muted); text-decoration: line-through; }
+.line.hit { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.r { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.line.hit .r { color: var(--warn); font-weight: 700; }
+.divider { margin: 8px 12px; padding: 4px 0; border-top: 1px dashed var(--line); color: var(--muted); font-size: 12px; text-align: center; }
+img.e { height: 20px; vertical-align: middle; }
+.cards { width: 420px; flex: none; border-left: 1px solid var(--line); overflow-y: auto; }
+.card { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.card .head { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.card .head b { font-size: 14px; }
+.card .risk { margin-left: auto; color: var(--warn); font-weight: 700; font-size: 13px; }
+.card .text { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.card .text.del { color: var(--muted); text-decoration: line-through; }
+.card .btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.card .btns a { color: var(--muted); font-size: 12px; margin-left: auto; }
+.empty { color: var(--muted); padding: 24px 16px; text-align: center; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="main">
+  <div class="side" id="side"></div>
+  <div class="log" id="log"></div>
+  <div class="cards" id="cards"></div>
+</div>
+<script>
+"use strict";
+// Chat mesajları güvenilmeyen içeriktir: sayfaya yalnızca metin düğümü olarak eklenir, asla HTML olarak değil.
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "checked" || k === "value") e[k] = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+  return j;
+}
+const clock = t => new Date(t * 1000).toLocaleTimeString("tr-TR");
+const day = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const full = t => new Date(t * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dur = s => `${Math.floor(s / 3600)} sa ${Math.floor(s % 3600 / 60)} dk`;
+const color = name => `hsl(${[...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 65%)`;
+const content = text => (text || "").split(/(\[emote:\d+:[^\]]*\])/).map(t => {
+  const m = t.match(/^\[emote:(\d+):([^\]]*)\]$/);
+  return m ? h("img", { class: "e", src: `https://files.kick.com/emotes/${m[1]}/fullsize`, alt: m[2], title: m[2], loading: "lazy" }) : t;
+});
+
+// ---- durum: sıra, konum ve açık kartlar tarayıcıda saklanır (panelde sayfa değişince kaybolmasın)
+const KEY = "replay.state";
+const S = Object.assign({ ch: "", queue: [], qi: 0, at: 0, id: "", lo: 70, hi: 100, n: 5, speed: 300, cards: [], seen: [] },
+  (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
+const R = { channels: [], watch: {}, ch: "", streams: [], streamsNote: "", buf: [], ended: false, fetching: false, playing: false, timer: null,
+  model: "", training: false, pending: 0, seen: new Set(S.seen) };
+const save = () => { S.seen = [...R.seen].slice(-5000); localStorage.setItem(KEY, JSON.stringify(S)); };
+const cur = () => S.queue[S.qi];
+
+function drawBar() {
+  const num = (k, label, min, max, title) => h("label", { class: "f", title }, label,
+    h("input", { type: "number", min, max, value: S[k], onchange: e => { S[k] = Math.max(min, Math.min(max, Math.round(+e.target.value || min))); e.target.value = S[k]; save(); } }));
+  const ch = h("select", { "aria-label": "Kanal", onchange: e => { R.ch = S.ch = e.target.value; save(); loadStreams(); } },
+    R.channels.map(c => h("option", { value: c, selected: c === R.ch }, c)));
+  const speed = h("select", { "aria-label": "Hız", onchange: e => { S.speed = +e.target.value; save(); } },
+    [[100, "Yavaş"], [300, "Hızlı"], [1000, "Çok hızlı"], [3000, "En hızlı"]].map(([v, t]) => h("option", { value: v, selected: v === S.speed }, t)));
+  const can = S.queue.length && S.qi < S.queue.length && !R.training;
+  $("bar").replaceChildren(ch,
+    h("span", { class: "sep" }),
+    num("lo", "Risk %", 0, 100, "Bu puan ve üstü"), num("hi", "–", 0, 100, "Bu puan ve altı"),
+    num("n", "Kaç mesajda dur", 1, 50, "Bu kadar mesaj toplanınca oynatma durur"),
+    h("label", { class: "f" }, "Hız", speed),
+    h("span", { class: "sep" }),
+    R.playing ? h("button", { class: "btn", onclick: pause }, "Durdur") : h("button", { class: "btn primary", disabled: !can, onclick: play }, "Başlat"),
+    h("button", { class: "btn", disabled: !R.pending || R.training, title: "İşaretlediğin mesajlarla modeli şimdi eğit", onclick: train },
+      R.training ? "Eğitiliyor…" : `Toplu eğit (${R.pending})`),
+    statusEl);
+}
+const statusEl = h("span", { class: "status" });  // oynarken saniyede 20 kez güncellenir: çubuk yeniden çizilmez, ayar kutuları odağı kaybetmesin
+
+function drawSide() {
+  const item = (q, i) => h("div", { class: "stream" + (i === S.qi ? " now" : i < S.qi ? " done" : "") },
+    h("div", { class: "d" }, h("div", null, `${q.ch} · ${day(q.from)}`), h("div", { class: "s" }, `${dur(q.to - q.from)} · ${q.messages} mesaj${q.title ? " · " + q.title : ""}`)),
+    h("button", { class: "mini", title: "Sıradan çıkar", onclick: () => unqueue(i) }, "×"));
+  const added = q => S.queue.some(x => x.ch === q.ch && x.from === q.from);
+  const stream = v => {
+    const q = { ch: R.ch, from: v.start, to: v.end, messages: v.messages, title: v.title };
+    return h("div", { class: "stream" },
+      h("div", { class: "d" }, h("div", null, day(v.start)), h("div", { class: "s" }, `${dur(v.end - v.start)} · ${v.messages} mesaj${v.title ? " · " + v.title : ""}`)),
+      h("button", { class: "btn", disabled: added(q), onclick: () => enqueue(q) }, added(q) ? "Sırada" : "Ekle"));
+  };
+  $("side").replaceChildren(
+    h("h3", null, h("span", null, `Sıra (${S.queue.length})`), S.queue.length > 0 && h("button", { class: "mini", title: "Sırayı baştan oynat", onclick: rewind }, "↺")),
+    ...(S.queue.length ? S.queue.map(item) : [h("div", { class: "note" }, "Aşağıdan yayın ekle. Birden fazla yayın eklersen sırayla oynar.")]),
+    h("h3", null, `${R.ch || "Kanal"} yayınları`),
+    R.streamsNote && h("div", { class: "note" + (R.streams.length ? "" : " err") }, R.streamsNote),
+    ...R.streams.map(stream));
+}
+
+function drawCards() {
+  const card = (c, i) => h("div", { class: "card" },
+    h("div", { class: "head" }, h("b", { style: `color:${c.color || color(c.username)}` }, c.username), `${c.ch} · ${full(c.at)}`,
+      h("span", { class: "risk" }, `%${c.risk}`)),
+    h("div", { class: "text" + (c.deleted ? " del" : "") }, content(c.content), c.deleted ? " (silindi)" : ""),
+    h("div", { class: "btns" },
+      h("button", { class: "btn bad", onclick: () => mark(i, "R") }, "Riskli"),
+      h("button", { class: "btn good", onclick: () => mark(i, "0") }, "Risksiz"),
+      !c.deleted && !R.watch[c.ch] && h("button", { class: "btn", title: "Mesajı Kick'ten sil (yayın kaydından da kalkar)", onclick: e => del(i, e.currentTarget) }, "Sil"),
+      h("a", { href: "#", onclick: e => { e.preventDefault(); around(c); } }, "çevresi")));
+  $("cards").replaceChildren(h("h3", null, `Değerlendirilecek (${S.cards.length})`),
+    ...(S.cards.length ? S.cards.map(card) : [h("div", { class: "empty" }, "Seçtiğin aralıkta bir mesaj gelince oynatma durur ve mesaj burada görünür.")]));
+}
+const draw = () => { drawBar(); drawSide(); drawCards(); };
+function setStatus(text, err) { statusEl.textContent = text; statusEl.className = "status" + (err ? " err" : ""); }
+
+// ---- yayın listesi ve sıra
+async function loadStreams() {
+  R.streams = []; R.streamsNote = "Yükleniyor…"; drawSide();
+  try {
+    const r = await api("/api/replay/streams?" + new URLSearchParams({ ch: R.ch }));
+    R.streams = r.streams;
+    const last = r.streams.length && r.streams[r.streams.length - 1].start;
+    R.streamsNote = !r.streams.length ? "Bu kanalın kayıtlı mesajı olan yayını yok." :
+      r.first && last && r.first < last - 86400 ? "Kick yalnızca son yayınları listeliyor; daha eski kayıtlar burada görünmez." : "";
+  } catch (e) { R.streamsNote = e.message; }
+  drawSide();
+}
+function enqueue(q) {
+  const c = cur();
+  S.queue.push(q);
+  S.queue.sort((a, b) => a.from - b.from);
+  if (c) S.qi = S.queue.indexOf(c);
+  else { S.qi = S.queue.indexOf(q); S.at = 0; S.id = ""; R.buf = []; R.ended = false; }  // sıra bitmişti: yeni eklenen oynar
+  save(); drawBar(); drawSide();
+}
+function unqueue(i) {
+  const playing = i === S.qi;
+  S.queue.splice(i, 1);
+  if (i < S.qi) S.qi--;
+  if (playing) { pause(); S.at = 0; S.id = ""; R.buf = []; R.ended = false; }
+  save(); drawBar(); drawSide();
+}
+function rewind() { pause(); S.qi = 0; S.at = 0; S.id = ""; R.buf = []; R.ended = false; $("log").replaceChildren(); save(); draw(); setStatus("Sıra baştan oynayacak."); }
+
+// ---- oynatma: sunucudan 500'lük parçalar (modelin o anki puanıyla), saniyede S.speed mesaj akar
+async function fetchMore() {
+  const q = cur();
+  if (!q || R.fetching || R.ended) return;
+  R.fetching = true;
+  try {
+    const r = await api("/api/replay?" + new URLSearchParams({ ch: q.ch, from: q.from, to: q.to, at: S.at || q.from, id: S.id, n: 500 }));
+    if (q !== cur()) return;
+    R.buf.push(...r.messages); R.ended = r.messages.length < 500;
+    R.model = r.model; R.pending = r.pending;
+    if (r.model !== "hazır") setStatus(r.model === "eğitiliyor" ? "Model eğitiliyor, puanlar birazdan gelir…" : "Risk modeli yok (etiket dosyası bulunamadı).", true);
+  } catch (e) { pause(); setStatus(e.message, true); }
+  finally { R.fetching = false; }
+}
+function play() {
+  if (R.playing || !cur()) return;
+  R.playing = true; drawBar();
+  if (!S.at) divider(cur());
+  let last = performance.now(), carry = 0;
+  R.timer = setInterval(() => {
+    const now = performance.now();
+    carry += (now - last) / 1000 * S.speed; last = now;
+    if (R.buf.length < 300) fetchMore();
+    let k = Math.floor(carry); carry -= k;
+    const log = $("log"), bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    while (k-- > 0 && R.playing) {
+      if (!R.buf.length) {
+        if (R.ended && !R.fetching) next();
+        break;
+      }
+      step(R.buf.shift());
+    }
+    while (log.childElementCount > 400) log.firstChild.remove();
+    if (bottom) log.scrollTop = log.scrollHeight;
+    const q = cur();
+    if (q && R.playing) setStatus(`${q.ch} · ${day(q.from)} · ${S.at ? clock(S.at) : ""} · %${Math.round(100 * Math.max(0, (S.at || q.from) - q.from) / (q.to - q.from))}`);
+  }, 50);
+}
+function pause() { R.playing = false; clearInterval(R.timer); save(); drawBar(); }
+function divider(q) { $("log").append(h("div", { class: "divider" }, `${q.ch} · ${day(q.from)} yayını`)); }
+function next() {
+  S.qi++; S.at = 0; S.id = ""; R.buf = []; R.ended = false; save(); drawSide();
+  if (!cur()) { pause(); setStatus(S.cards.length ? "Sıra bitti. Kalan mesajları değerlendir." : "Sıra bitti."); return; }
+  divider(cur());
+}
+function step(m) {
+  S.at = m.at; S.id = m.id;
+  const hit = m.risk != null && m.risk >= S.lo && m.risk <= S.hi && !m.known && !R.seen.has(m.key);
+  $("log").append(h("div", { class: "line" + (m.deleted ? " del" : "") + (hit ? " hit" : "") },
+    h("span", { class: "t" }, clock(m.at)),
+    h("span", { class: "m" }, h("span", { class: "u", style: `color:${m.color || color(m.username)}` }, m.username), ": ", h("span", { class: "c" }, content(m.content))),
+    m.risk != null && h("span", { class: "r" }, "%" + m.risk)));
+  if (!hit) return;
+  R.seen.add(m.key);  // aynı metin (kopyala-yapıştır) bir kez sorulur
+  S.cards.push({ ...m, ch: cur().ch });
+  drawCards();
+  if (S.cards.length >= S.n) { pause(); setStatus(`${S.cards.length} mesaj toplandı. Değerlendirip yeniden başlat.`); }
+}
+
+// ---- değerlendirme
+async function mark(i, label) {
+  const c = S.cards[i];
+  try {
+    const r = await api("/api/replay/mark", { ch: c.ch, message_id: c.id, label });
+    S.cards.splice(i, 1); R.pending = r.pending; save(); drawCards(); drawBar();
+  } catch (e) { setStatus(e.message, true); }
+}
+async function del(i, b) {
+  const c = S.cards[i];
+  b.disabled = true;
+  try {
+    const r = await api("/api/chat", { ch: c.ch, action: "delete", message_id: c.id });
+    if (r.dry) { b.textContent = "Yazdırma modu, silinmedi"; return; }
+    c.deleted = true; save(); drawCards();
+  } catch (e) { b.textContent = e.message; b.disabled = false; }
+}
+function around(c) {
+  try { if (window.parent !== window && window.parent.openLog) return window.parent.openLog(c.ch, c.id); } catch (e) {}
+  open("/chatlog?" + new URLSearchParams({ ch: c.ch, id: c.id }), "_blank");
+}
+async function train() {
+  pause();
+  try {
+    await api("/api/replay/train", {});
+    R.training = true; drawBar();
+    let s;
+    do { await new Promise(r => setTimeout(r, 1000)); s = await api("/api/dikkat"); } while (s.training);
+    R.training = false; R.pending = s.pending; R.buf = []; R.ended = false;  // kalan mesajlar yeni modelle puanlansın
+    setStatus("Model eğitildi; kalan mesajlar yeni modelle puanlanıyor.");
+  } catch (e) { R.training = false; setStatus(e.message, true); }
+}
+
+(async () => {
+  try {
+    const chans = await api("/api/channels");
+    R.channels = chans.map(c => c.slug.toLowerCase());
+    for (const c of chans) R.watch[c.slug.toLowerCase()] = c.watch;
+    const s = await api("/api/dikkat");
+    R.pending = s.pending; R.model = s.model;
+  } catch (e) { return setStatus(e.message, true); }
+  R.ch = S.ch || (() => { try { return window.parent.currentSlug?.()?.toLowerCase(); } catch (e) {} })() || R.channels[0] || "";
+  if (!R.channels.includes(R.ch)) R.ch = R.channels[0] || "";
+  draw();
+  if (S.queue.length && S.at) setStatus("Kaldığın yerden devam etmek için Başlat.");
+  if (R.ch) loadStreams();
+})();
+</script>
+</body>
+</html>

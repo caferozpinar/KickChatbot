@@ -48,7 +48,7 @@ DEFAULT = {
              "follow_check": False, "follow_max_level": 3},  # şüpheli hesap: düşük seviyeli
     "helpers": {"enabled": True, "nicks": [], "commands": [{"trigger": "!sil", "do": "delete", "minutes": 0}, {"trigger": "!to", "do": "timeout", "minutes": 5}]},
     "rewards": {"enabled": True, "items": []},  # sadakat puanı ödülleri: ödül adı -> kime kaç dk timeout, chate ne yazılır
-    "dikkat": {"enabled": False, "budget": 1},  # deneysel Dikkat akışı; budget: 5 dakikada en fazla kaç riskli mesaj
+    "dikkat": {"enabled": False, "budget": 1, "risk": 50},  # deneysel Dikkat akışı; budget: 5 dakikada en fazla kaç riskli mesaj; risk: eşik yüzdesi
 }
 
 # Ayar dosyasının biçimi. Listelerdeki tek eleman, liste elemanlarının şablonudur.
@@ -68,7 +68,7 @@ SHAPE = {
              "follow_check": False, "follow_max_level": 1},
     "helpers": {"enabled": True, "nicks": [""], "commands": [{"trigger": "", "do": "", "minutes": 1}]},
     "rewards": {"enabled": True, "items": [{"title": "", "target": "", "minutes": 1, "message": "", "protect": True}]},
-    "dikkat": {"enabled": False, "budget": 1},
+    "dikkat": {"enabled": False, "budget": 1, "risk": 50},
 }
 _CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive"),  # birebir / türevleriyle / her yerde / hassas
             "action": ("standard", "delete", "timeout", "ban"),
@@ -132,6 +132,8 @@ def validate(cfg):
         raise ValueError("Spam süresi en çok 60 dakika olabilir")
     if not 1 <= cfg["dikkat"]["budget"] <= 10:
         raise ValueError("Dikkat: 5 dakikada 1 ile 10 arası mesaj olabilir")
+    if not 1 <= cfg["dikkat"]["risk"] <= 100:
+        raise ValueError("Dikkat: risk eşiği yüzde 1 ile 100 arası olmalı")
     return cfg
 
 
@@ -146,7 +148,7 @@ def migrate(cfg):
     cfg["announcements"]["messages"] = [{"more": [], **({"text": m, "active": True} if isinstance(m, str) else m)}  # eski sürümde düz metindi; "more" v1.0.70'te geldi
                                         for m in cfg["announcements"]["messages"]]
     cfg["blacklist"] = {**DEFAULT["blacklist"], **cfg["blacklist"]}  # eski dosyada "allowed", "enabled", "mod_strikes" yok
-    for k in ("announcements", "commands", "helpers"):  # eski dosyada "enabled" yok
+    for k in ("announcements", "commands", "helpers", "dikkat"):  # eski dosyada "enabled" yok; dikkat'te "risk" v1.0.72'de geldi
         cfg[k] = {**DEFAULT[k], **cfg[k]}
     cfg["blacklist"]["words"] = [
         {"word": w["word"], "match": w.get("match") or ("anywhere" if w.get("anywhere") else "variants"),
@@ -316,6 +318,16 @@ def set_running(on):
     with _save_lock:
         STATE["running"] = on
         ROOT["running"] = [s for s in ROOT["running"] if s != current()] + ([current()] if on else [])
+        _write()
+
+
+def set_dikkat_risk(value):
+    """Chat penceresinden: bağlamdaki kanalın Dikkat risk eşiği (yüzde)."""
+    value = int(value)
+    if not 1 <= value <= 100:
+        raise ValueError("Risk eşiği yüzde 1 ile 100 arası olmalı")
+    with _save_lock:
+        CFG["dikkat"]["risk"] = value
         _write()
 
 

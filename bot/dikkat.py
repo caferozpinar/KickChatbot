@@ -296,7 +296,7 @@ def _build(slug):
         records = dict(db._q(f"SELECT user_id, COUNT(*) FROM violations WHERE {acts} GROUP BY user_id"))
         skip = {n.strip().lstrip("@").lower() for n in SKIP.read_text(encoding="utf-8").splitlines() if n.strip()} if SKIP.exists() else set()
         common = history(db._q("SELECT content, user_id FROM messages"), DEFAULTS["common_users"])
-        w = Watch({"budget": CFG["dikkat"]["budget"]}, counts, records, {n.lower() for n in archive.watchlist()}, skip, *common,
+        w = Watch({"budget": CFG["dikkat"]["budget"], "risk": CFG["dikkat"]["risk"]}, counts, records, {n.lower() for n in archive.watchlist()}, skip, *common,
                   model=_model, streamer=slug)
         w.last = time.time()
     except Exception:
@@ -335,7 +335,7 @@ def feed(slug, ev):
         return
     if not isinstance(w, Watch):
         return
-    w.last, w.c["budget"] = now, CFG["dikkat"]["budget"]
+    w.last, w.c["budget"], w.c["risk"] = now, CFG["dikkat"]["budget"], CFG["dikkat"]["risk"]
     s = ev["sender"]
     out = w.feed({"at": now, "user_id": s["user_id"], "username": s["username"], "content": ev["content"] or "",
                   "exempt": rules.is_exempt(ev, CFG["exempt_badges"], CFG["exempt_names"])})
@@ -350,7 +350,13 @@ def feed(slug, ev):
 def status():
     with _lock:
         model = "hazır" if _model else "eğitiliyor" if _training else "yok"
-        return {"model": model, "labels": LABELS.exists(), "channels": {k: "hazır" if isinstance(v, Watch) else v for k, v in _watch.items()}}
+        return {"model": model, "training": _training, "pending": _pending, "labels": LABELS.exists(), "channels": {k: "hazır" if isinstance(v, Watch) else v for k, v in _watch.items()}}
+
+
+def marked(slug):
+    """Chat penceresi: bu kanalda Dikkat'e düşen mesajların id'leri (kartlar hariç)."""
+    with _lock:
+        return [a["message_id"] for a in ALERTS if a["ch"] == slug and "why" in a]
 
 
 def alerts(after=0):
@@ -363,8 +369,13 @@ def alerts(after=0):
 _file_lock = threading.Lock()
 
 
-def teach(ch, message_id, label):
-    """Moderatörün düzeltmesi: mesaj (kanalın kayıtlı mesajı) risksiz '0' ya da riskli 'R'. Etiket havuzuna yazılır, model yeniden eğitilir."""
+_pending = 0  # eğitilmeyi bekleyen etiket sayısı (yayın değerlendirmede toplu eğitim)
+
+
+def teach(ch, message_id, label, train=True):
+    """Moderatörün düzeltmesi: mesaj (kanalın kayıtlı mesajı) risksiz '0' ya da riskli 'R'. Etiket havuzuna yazılır, model yeniden eğitilir.
+    Aynı metne daha önce senin verdiğin etiket varsa o değişir. train=False: yalnızca yazılır, eğitim train() ile toplu yapılır."""
+    global _pending
     if label not in ("0", "R"):
         raise ValueError("Etiket 0 ya da R olmalı")
     row = db.message(str(message_id))
@@ -372,11 +383,58 @@ def teach(ch, message_id, label):
         raise ValueError("Mesaj bu kanalda yok")
     with _file_lock:
         rows = json.loads(LABELS.read_text(encoding="utf-8")) if LABELS.exists() else []
-        rows.append({"text": row["content"], "label": label, "src": f"{ch}:panel", "by": "user"})
+        old = next((r for r in rows if r.get("by") == "user" and r["text"] == row["content"]), None)
+        if old:
+            old["label"] = label
+        else:
+            rows.append({"text": row["content"], "label": label, "src": f"{ch}:panel", "by": "user"})
         tmp = LABELS.with_suffix(".tmp")
         tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
         os.replace(tmp, LABELS)  # yarım yazılmış dosya etiketleri silmesin
+    if train:
+        retrain()
+    else:
+        with _lock:
+            _pending += 1
+
+
+def train():
+    """Yayın değerlendirme: biriken etiketlerle tek seferde yeniden eğitir."""
+    global _pending
+    with _lock:
+        _pending = 0
     retrain()
+
+
+_known = (None, set())  # (etiket dosyasının değişme anı, etiketli metinlerin key() hali)
+
+
+def labeled():
+    global _known
+    t = LABELS.stat().st_mtime if LABELS.exists() else None
+    if t != _known[0]:
+        _known = (t, {key(r["text"])[0] for r in json.loads(LABELS.read_text(encoding="utf-8"))} if t else set())
+    return _known[1]
+
+
+def replay(t0, t1, after_at, after_id, n=500):
+    """Yayın değerlendirme: t0..t1 arasındaki mesajlar (at, id) sırasıyla, after'dan sonraki n tanesi; her birine modelin ham risk puanı.
+    Muaflar ve yalnızca emote/emojiden oluşan mesajlar puanlanmaz (risk None); known: aynı metin (key) zaten etiketli."""
+    if _model is None and LABELS.exists() and not _training:
+        retrain()
+    rows = db._q("SELECT id, at, user_id, username, content, deleted, exempt, identity FROM messages WHERE imported=0 AND at BETWEEN ? AND ? "
+                 "AND (at > ? OR (at = ? AND id > ?)) ORDER BY at, id LIMIT ?", t0, t1, after_at, after_at, after_id, n)
+    known, model, out = labeled(), _model, []
+    for r in map(dict, rows):
+        text = r["content"] or ""
+        k, plain = key(text)
+        try:
+            color = (json.loads(r.pop("identity") or "null") or {}).get("color")
+        except ValueError:
+            color = None
+        s = round(100 * model.score(risk.features(text, plain))) if model and k and not r["exempt"] else None
+        out.append({**r, "color": color, "key": k, "risk": s, "known": k in known})
+    return out
 
 
 def selftest():  # tests/test_bot.py çağırır
