@@ -66,7 +66,15 @@ USER_WEIGHT = 3  # senin düzeltmen benim etiketlerimden bu kat ağır sayılır
 def from_labels(path, key, skip=()):
     """Etiket dosyasından model. key: dikkat.key; skip: eğitime alınmayacak metinlerin key() hali (ör. denenecek yayın).
     by='user' olan etiketler (düzeltmeler) skip'e takılmaz ve USER_WEIGHT kat sayılır."""
-    rows = json.load(open(path, encoding="utf-8"))
+    return _from(json.load(open(path, encoding="utf-8")), key, skip)
+
+
+def from_rows(rows, key):
+    """Etiket satırlarından model (yayın değerlendirme: hepsi senin etiketin, ağırlık eşit)."""
+    return Ensemble([Model().train([(features(r["text"], key(r["text"])[1]), int(r["label"] == "R")) for r in rows], seed=s) for s in range(5)])
+
+
+def _from(rows, key, skip):
     data = []
     for r in rows:
         k, plain = key(r["text"])

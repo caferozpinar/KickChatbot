@@ -1258,6 +1258,7 @@ class Dikkat(unittest.TestCase):
         db.init(":memory:")
         tmp = pathlib.Path(tempfile.mkdtemp())
         for patch in (mock.patch.object(dikkat, "LABELS", tmp / "etiket.json"), mock.patch.object(dikkat, "SKIP", tmp / "istisna.txt"),
+                      mock.patch.object(dikkat, "STATE", tmp / "durum.json"), mock.patch.object(dikkat, "_model", None), mock.patch.object(dikkat, "_pending", 0),
                       mock.patch.object(dikkat, "retrain"), mock.patch.object(dikkat, "_watch", {}), mock.patch.object(dikkat, "ALERTS", dikkat.collections.deque())):
             patch.start()
             self.addCleanup(patch.stop)
@@ -1275,7 +1276,7 @@ class Dikkat(unittest.TestCase):
     def test_teach(self):
         db.add_message("m1", 5, "ali", "pc parası yavaştan çıkıyo", False)
         dikkat.teach("test", "m1", "0")
-        self.assertEqual(json.loads(dikkat.LABELS.read_text()), [{"text": "pc parası yavaştan çıkıyo", "label": "0", "src": "test:panel", "by": "user"}])
+        self.assertEqual(json.loads(dikkat.LABELS.read_text()), [{"text": "pc parası yavaştan çıkıyo", "label": "0", "src": "test:panel", "by": "user", "ch": "test", "id": "m1"}])
         dikkat.retrain.assert_called_once()
         for mid, label in (("m1", "X"), ("yok", "0")):                       # bilinmeyen etiket, kanalda olmayan mesaj
             with self.assertRaises(ValueError):
@@ -1299,31 +1300,71 @@ class Dikkat(unittest.TestCase):
         self.assertEqual(panel.channels_state()[0]["risk"], 70)
 
     def test_replay(self):
-        bad, good = ["ozzan çöpe otur", "salak ozzan sus"], ["bugün yayın güzel", "kolay gelsin herkese"]
-        m = risk.Model().train([(risk.features(t, dikkat.key(t)[1]), y) for y, ts in ((1, bad), (0, good)) for t in ts * 20], lr=0.1, l2=0)
-        for i, t in enumerate(["salak ozzan sus", "kolay gelsin herkese", "[emote:1:x]", "mod yazısı", "eski"]):
-            db.add_message(f"r{i}", 10 + i, f"k{i}", t, i == 3)
-        db._con().execute("UPDATE messages SET at = CAST(substr(id, 2) AS REAL) + 100")  # r0 100, r1 101, ... r4 104
-        db._con().execute("UPDATE messages SET at = 50 WHERE id = 'r4'")                 # yayından önce
-        dikkat.teach("test", "r1", "0", train=False)                                       # işaretlenir, eğitilmez
-        dikkat.teach("test", "r1", "R", train=False)                                       # aynı metin: etiket değişir, çoğalmaz
-        self.assertEqual([r["label"] for r in json.loads(dikkat.LABELS.read_text())], ["R"])
+        w = "elma armut kiraz erik ayva incir dut nar kavun karpuz limon portakal".split()   # key() rakamları atar: metinler harfle ayrışsın
+        texts = [f"{x} salak" for x in w] + [f"{x} nasilsin" for x in w]
+        for i, t in enumerate(texts):
+            db.add_message(f"r{i}", 10 + i, f"k{i}", t, False)
+        for i, t in enumerate(texts):
+            dikkat.teach("test", f"r{i}", "R" if "salak" in t else "0", train=False)
+        dikkat.teach("test", "r0", "0", train=False)                                       # aynı metin: etiket değişir, çoğalmaz
+        self.assertEqual(len(json.loads(dikkat.LABELS.read_text())), 24)
         dikkat.retrain.assert_not_called()
-        self.assertEqual(dikkat.status()["pending"], 2)
-        dikkat.train()
-        dikkat.retrain.assert_called_once()
+        self.assertEqual(dikkat.status()["pending"], 25)
+        with mock.patch.object(dikkat.risk, "from_rows", wraps=dikkat.risk.from_rows) as fit:
+            dikkat.train()
+            dikkat._dirty = True; dikkat._train()
         self.assertEqual(dikkat.status()["pending"], 0)
-        with mock.patch.object(dikkat, "_model", m):
-            rows = dikkat.replay(100, 200, 0, "")
-            self.assertEqual([r["id"] for r in rows], ["r0", "r1", "r2", "r3"])
-            self.assertGreater(rows[0]["risk"], 50)
-            self.assertLess(rows[1]["risk"], 50)
-            self.assertEqual([r["risk"] for r in rows[2:]], [None, None])                # emote ve muaf puanlanmaz
-            self.assertEqual([r["known"] for r in rows], [False, True, False, False])     # r1'in metni etiketli
-            self.assertEqual([r["id"] for r in dikkat.replay(100, 200, 101, "r1", 1)], ["r2"])  # kaldığı yerden
-        with mock.patch.object(panel.kick, "videos", return_value=[{"start": 99, "end": 102, "title": "a"}, {"start": 300, "end": 400, "title": "b"}]):
-            r = panel.replay_streams({"ch": ["test"]})
-        self.assertEqual(r["streams"], [{"start": 99, "end": 102, "title": "a", "messages": 3}])  # mesajı olmayan yayın listelenmez
+        used = {r["text"] for r in fit.call_args.args[0]}
+        self.assertTrue(used and not any(dikkat.is_test(t) for t in used))                  # test etiketleri eğitime girmez
+        self.assertEqual(len(used), sum(not dikkat.is_test(t) for t in texts))
+        self.assertIsNotNone(dikkat._model)
+        v = dikkat.labels_view()
+        self.assertEqual(len(v["labels"]), 24)
+        self.assertTrue(all(l["before"] is None and l["now"] is not None for l in v["labels"]))
+        self.assertEqual(sum(v["test"].values()), sum(dikkat.is_test(t) for t in texts))
+        sid = v["labels"][1]["sid"]
+        dikkat.relabel(sid, None)                                                         # Etiketlerim'den silinir
+        dikkat.train(); dikkat._dirty = True; dikkat._train()
+        v = dikkat.labels_view()
+        self.assertEqual(len(v["labels"]), 23)
+        self.assertTrue(all(l["before"] is not None for l in v["labels"]))                # elle eğitim: şimdiki puan 'önceki' olur
+        rows = dikkat.scan(1e12, "", 3)                                                   # model taraması: yeniden eskiye
+        self.assertEqual([r["id"] for r in rows], ["r23", "r22", "r21"])
+        self.assertEqual([r["id"] for r in dikkat.scan(rows[-1]["at"], rows[-1]["id"], 1)], ["r20"])
+        self.assertEqual(rows[0]["label"], "0")
+        dikkat.reset()                                                                    # sıfırla: dosya yedeğe, model kalkar
+        dikkat._dirty = True; dikkat._train()
+        self.assertFalse(dikkat.LABELS.exists())
+        self.assertEqual(len(list(dikkat.LABELS.parent.glob("etiket-yedek-*.json"))), 1)
+        self.assertIsNone(dikkat._model)
+        dikkat.teach("test", "r0", "R", train=False)                                      # tek sınıf: model kurulmaz
+        dikkat._dirty = True; dikkat._train()
+        self.assertIsNone(dikkat._model)
+        self.assertIn("en az", dikkat.status()["info"])
+
+    def test_ceza(self):
+        db.add_message("c1", 7, "ali", "sen bir salaksın", False)
+        db.add_message("c2", 7, "ali", "[emote:1:x]", False)
+        db.add_message("c3", 8, "veli", "silinen mesaj", False)
+        db._con().execute("UPDATE messages SET at = 100 WHERE id IN ('c1','c2')")
+        db._con().execute("UPDATE messages SET at = 150, deleted = 1 WHERE id = 'c3'")
+        db.log(7, "ali", "mod", 0, "ban", "", [], at=110)
+        db.add_message("c4", 7, "ali", "bandan sonra", False)                              # banın ardından yazılan sayılmaz
+        db.log(9, "can", "panel", 0, "timeout", "", [{"id": "e1", "user_id": 9, "username": "can", "content": "kanıttaki mesaj"},
+                                                     {"id": "e2", "user_id": 3, "username": "x", "content": "başkası"}], at=120)
+        db.log(7, "ali", "odul", 0, "timeout", "", [], at=130)                            # ödül timeout'u ceza değil
+        r = panel.ceza({"ch": ["test"], "kinds": ["ban,timeout,delete"], "n": ["10"]})
+        self.assertEqual([(i["kind"], [m["content"] for m in i["messages"]]) for i in r["items"]],
+                         [("delete", ["silinen mesaj"]), ("timeout", ["kanıttaki mesaj"]), ("ban", ["sen bir salaksın"])])
+        self.assertEqual(r["counts"], {"ban": 1, "timeout": 1, "delete": 1})
+        t = r["items"][1]
+        panel.replay_mark({"ch": "test", "message_id": "e1", "vid": t["vid"], "label": "R"})   # kanalda olmayan kanıt mesajı da etiketlenir
+        self.assertEqual(json.loads(dikkat.LABELS.read_text())[0]["text"], "kanıttaki mesaj")
+        r = panel.ceza({"ch": ["test"], "kinds": ["timeout"], "n": ["10"]})
+        self.assertEqual((r["items"], r["skipped"], r["done"]), ([], 1, True))            # etiketli olan atlanır
+        r = panel.ceza({"ch": ["test"], "kinds": ["ban,timeout"], "n": ["1"]})
+        self.assertEqual(r["items"][0]["kind"], "ban")
+        self.assertEqual(panel.ceza({"ch": ["test"], "kinds": ["ban"], "before": [str(r["before"])], "n": ["1"]})["items"], [])
 
     def test_feed(self):
         bad, good = ["ozzan çöpe otur", "salak ozzan sus"], ["bugün yayın güzel", "kolay gelsin herkese"]

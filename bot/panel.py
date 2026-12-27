@@ -314,28 +314,43 @@ def dikkat_label(body):
     dikkat.teach(body["ch"], body["message_id"], body["label"])
 
 
-def replay_streams(query):
-    """Yayın değerlendirme: kanalın Kick'teki yayın kayıtları, her birinde botun kaydettiği mesaj sayısıyla (mesajı olmayan atlanır)."""
-    _use(query["ch"][0])
-    out = []
-    for v in kick.videos(query["ch"][0].lower()):
-        n = db._q("SELECT COUNT(*) FROM messages WHERE imported=0 AND at BETWEEN ? AND ?", v["start"], v["end"])[0][0]
-        if n:
-            out.append({**v, "messages": n})
-    first = db._q("SELECT MIN(at) FROM messages WHERE imported=0")[0][0]
-    return {"streams": out, "first": first}
-
-
-def replay(query):
+def ceza(query):
+    """Yayın değerlendirme, ceza incelemesi: seçili türlerden n kayıt (yeniden eskiye). Mesajı kalmayan (emote, boş ya da hepsi
+    etiketli; all=1 ise etiketliler de gösterilir) kayıt atlanır ve sayılır. before: imleç (sonraki istekte bu değer verilir)."""
     _use(query["ch"][0])
     one = lambda k, d="": query.get(k, [d])[0]
-    return {"messages": dikkat.replay(float(one("from")), float(one("to")), float(one("at", "0")), one("id"), min(int(one("n", "500")), 2000)),
-            **dikkat.status()}
+    kinds = [k for k in one("kinds").split(",") if k in ("ban", "timeout", "delete")]
+    before, n, show_all = float(one("before") or 1e12), min(int(one("n", "5")), 50), one("all") == "1"
+    known, items, skipped, done = dikkat.labeled(), [], 0, False
+    while len(items) < n and kinds:
+        batch = db.punishments(kinds, before, 50)
+        if not batch:
+            done = True
+            break
+        for it in batch:
+            before = it["at"]
+            msgs = [{**m, "risk": dikkat.score(m["content"]), "label": known.get(dikkat.lid(m["content"] or ""))}
+                    for m in it["messages"] if dikkat.key(m["content"] or "")[0]]
+            msgs = [m for m in msgs if show_all or m["label"] is None]
+            if msgs:
+                items.append({**it, "messages": msgs})
+                if len(items) == n:
+                    break
+            else:
+                skipped += 1
+    return {"items": items, "before": before, "skipped": skipped, "done": done, "counts": db.punishment_counts(), **dikkat.status()}
+
+
+def scan(query):
+    _use(query["ch"][0])
+    one = lambda k, d="": query.get(k, [d])[0]
+    return {"messages": dikkat.scan(float(one("at") or 1e12), one("id"), min(int(one("n", "500")), 2000)), **dikkat.status()}
 
 
 def replay_mark(body):
     _use(body["ch"])
-    dikkat.teach(body["ch"], body["message_id"], body["label"], train=False)
+    text = db.evidence_text(int(body["vid"]), str(body["message_id"])) if body.get("vid") else None
+    dikkat.teach(body["ch"], body["message_id"], body["label"], train=False, text=text)
     return dikkat.status()
 
 
@@ -535,7 +550,8 @@ def quit_app(body):
 
 
 ROUTES = {"/api/check": lambda b: validate(b) and None, "/api/config": save, "/api/select": lambda b: select(str(b["slug"])), "/api/action": action, "/api/test": test, "/api/run": run, "/api/login": login,
-          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/dikkat/label": dikkat_label, "/api/replay/mark": replay_mark, "/api/dikkat/risk": lambda b: _use(b["ch"]) or set_dikkat_risk(b["risk"]), "/api/replay/train": lambda b: dikkat.train() or dikkat.status(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
+          "/api/quit": quit_app, "/api/announce": announce, "/api/spamtest": spam_test, "/api/chat": chat_action, "/api/bottest": bot_test, "/api/bye": bye, "/api/autostart": set_autostart, "/api/profile": profile, "/api/note": note, "/api/watchlist": lambda b: archive.set_watched(_name(b), bool(b["on"])), "/api/backfill": backfill, "/api/unbans": unbans, "/api/cross": crossban.act, "/api/update": lambda b: update.install(), "/api/dikkat/label": dikkat_label, "/api/replay/mark": replay_mark, "/api/dikkat/risk": lambda b: _use(b["ch"]) or set_dikkat_risk(b["risk"]), "/api/replay/train": lambda b: dikkat.train() or dikkat.status(),
+          "/api/replay/relabel": lambda b: dikkat.relabel(str(b["sid"]), b.get("label")) or dikkat.status(), "/api/replay/reset": lambda b: dikkat.reset() or dikkat.status(), "/api/resolve": lambda b: {"broadcaster_user_id": kick.resolve(str(b["slug"]))}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -605,13 +621,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, chatlog(urllib.parse.parse_qs(url.query)))
             except (KeyError, ValueError, IndexError) as e:
                 self._json(400, {"error": str(e) or "Geçersiz istek"})
-        elif url.path in ("/api/replay", "/api/replay/streams"):
+        elif url.path in ("/api/replay/ceza", "/api/replay/scan", "/api/replay/labels"):
             try:
-                self._json(200, (replay if url.path == "/api/replay" else replay_streams)(urllib.parse.parse_qs(url.query)))
+                q = urllib.parse.parse_qs(url.query)
+                self._json(200, {"/api/replay/ceza": ceza, "/api/replay/scan": scan, "/api/replay/labels": lambda q: dikkat.labels_view()}[url.path](q))
             except (KeyError, ValueError, IndexError) as e:
                 self._json(400, {"error": str(e) or "Geçersiz istek"})
-            except Exception as e:  # Kick'e ulaşılamadı
-                self._json(502, {"error": str(e)})
         elif url.path == "/api/dikkat":
             try:
                 self._json(200, dikkat_state(urllib.parse.parse_qs(url.query)))

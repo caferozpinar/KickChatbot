@@ -1,6 +1,6 @@
 """Dikkat akışı kuralları (deneysel). Aksiyon yok: her mesaj için Dikkat'e düşme nedenlerini ve o an dans olup olmadığını bulur.
 Mesajlar zaman sırasıyla feed()'e verilir; canlı chatte de, kayıttan simülasyonda da aynı sınıf kullanılır."""
-import collections, heapq, json, math, os, re, threading, time, traceback
+import collections, datetime, heapq, json, math, os, re, threading, time, traceback, zlib
 
 from . import CFG, CURRENT, DATA, archive, db, risk, rules  # rules: botun kaçamak yazım sadeleştirmesi: 'Saaa', 'S.A' -> 'sa'
 
@@ -252,21 +252,76 @@ ALERTS = collections.deque(maxlen=500)     # Dikkat listesi: {seq, ch, at, messa
 _seq = 0
 
 
+STATE = DATA / "dikkat-durum.json"  # etiketlerin önceki/şimdiki puanı ve test sonucu (sohbet metni içermez: anahtar crc'si)
+MIN_CLASS = 5  # riskli ve risksiz etiketlerden (test hariç) en az bu kadar yoksa model kurulmaz: tek sınıfla her şeye aynı puanı verirdi
+_shift = False  # elle başlatılan eğitimde şimdiki puanlar 'önceki' olur; açılıştaki kendiliğinden eğitimde olmaz
+_info = ""     # model neden yok / son eğitimin özeti
+
+
+def lid(text):
+    """Etiketin kimliği: aynı sadeleşmiş metin tek etikettir ('Saaaa' = 'sa'); sadeleşince boş kalan metin kendisiyle."""
+    return key(text)[0] or text
+
+
+def is_test(text):
+    """Etiketlerin yaklaşık beşte biri eğitime girmez, modelin gerçekten öğrenip öğrenmediği onlarla ölçülür.
+    crc32: her açılışta aynı ayrım; aynı metnin kopyaları hep aynı tarafa düşer."""
+    return zlib.crc32(lid(text).encode()) % 5 == 0
+
+
+def _read_labels():
+    return json.loads(LABELS.read_text(encoding="utf-8")) if LABELS.exists() else []
+
+
+def _read_state():
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"scores": {}, "test": None}
+
+
+def _sid(text):
+    return str(zlib.crc32(lid(text).encode()))
+
+
+def _fit(rows):
+    """(model ya da None, açıklama). Test etiketleri eğitime girmez."""
+    train = [r for r in rows if not is_test(r["text"])]
+    pos = sum(r["label"] == "R" for r in train)
+    neg = len(train) - pos
+    if pos < MIN_CLASS or neg < MIN_CLASS:
+        return None, f"Model için eğitimde en az {MIN_CLASS} riskli ve {MIN_CLASS} risksiz etiket gerekli (şu an {pos} riskli, {neg} risksiz)."
+    return risk.from_rows(train, key), f"{pos} riskli, {neg} risksiz etiketle eğitildi."
+
+
 def _train():
-    global _model, _training, _dirty
+    global _model, _training, _dirty, _shift, _info
     try:
         while True:
             with _lock:
                 if not _dirty:
                     return
-                _dirty = False
+                _dirty, shift = False, _shift
+                _shift = False
             try:
-                m = risk.from_labels(LABELS, key)[0] if LABELS.exists() else None
+                rows = _read_labels()
+                m, info = _fit(rows)
+                old = _read_state()
+                scores, hits = {}, {"tp": 0, "fn": 0, "fp": 0, "tn": 0}
+                for r in rows:
+                    sid = _sid(r["text"])
+                    now = round(100 * m.score(risk.features(r["text"], key(r["text"])[1]))) if m else None
+                    before = (old["scores"].get(sid) or [None, None])[1 if shift else 0]
+                    scores[sid] = [before, now]
+                    if m and is_test(r["text"]):
+                        hits[("t" if (now >= 50) == (r["label"] == "R") else "f") + ("p" if now >= 50 else "n")] += 1
+                with _file_lock:
+                    STATE.write_text(json.dumps({"scores": scores, "test": hits if m else None}), encoding="utf-8")
             except Exception as e:
                 print(f"[dikkat] model eğitilemedi: {e}", flush=True)
-                m = None
+                m, info = None, f"Model eğitilemedi: {e}"
             with _lock:
-                _model = m
+                _model, _info = m, info
                 for w in list(_watch.values()):
                     if isinstance(w, Watch):
                         w.model = m
@@ -350,7 +405,7 @@ def feed(slug, ev):
 def status():
     with _lock:
         model = "hazır" if _model else "eğitiliyor" if _training else "yok"
-        return {"model": model, "training": _training, "pending": _pending, "labels": LABELS.exists(), "channels": {k: "hazır" if isinstance(v, Watch) else v for k, v in _watch.items()}}
+        return {"model": model, "training": _training, "pending": _pending, "info": _info, "labels": LABELS.exists(), "channels": {k: "hazır" if isinstance(v, Watch) else v for k, v in _watch.items()}}
 
 
 def marked(slug):
@@ -369,28 +424,34 @@ def alerts(after=0):
 _file_lock = threading.Lock()
 
 
-_pending = 0  # eğitilmeyi bekleyen etiket sayısı (yayın değerlendirmede toplu eğitim)
+_pending = 0  # eğitilmeyi bekleyen etiket değişikliği (yayın değerlendirmede toplu eğitim)
 
 
-def teach(ch, message_id, label, train=True):
+def _write_labels(rows):
+    tmp = LABELS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
+    os.replace(tmp, LABELS)  # yarım yazılmış dosya etiketleri silmesin
+
+
+def teach(ch, message_id, label, train=True, text=None):
     """Moderatörün düzeltmesi: mesaj (kanalın kayıtlı mesajı) risksiz '0' ya da riskli 'R'. Etiket havuzuna yazılır, model yeniden eğitilir.
-    Aynı metne daha önce senin verdiğin etiket varsa o değişir. train=False: yalnızca yazılır, eğitim train() ile toplu yapılır."""
+    Aynı (sadeleşmiş) metne daha önce etiket verilmişse o değişir. train=False: yalnızca yazılır, eğitim train() ile toplu yapılır.
+    text: mesaj kanalda kayıtlı değilse (ceza kaydının kanıtından) metni."""
     global _pending
     if label not in ("0", "R"):
         raise ValueError("Etiket 0 ya da R olmalı")
     row = db.message(str(message_id))
-    if row is None or not row["content"]:
+    text = row["content"] if row else text
+    if not text:
         raise ValueError("Mesaj bu kanalda yok")
     with _file_lock:
-        rows = json.loads(LABELS.read_text(encoding="utf-8")) if LABELS.exists() else []
-        old = next((r for r in rows if r.get("by") == "user" and r["text"] == row["content"]), None)
+        rows = _read_labels()
+        old = next((r for r in rows if lid(r["text"]) == lid(text)), None)
         if old:
-            old["label"] = label
+            old.update(label=label, text=text, ch=ch, id=str(message_id))
         else:
-            rows.append({"text": row["content"], "label": label, "src": f"{ch}:panel", "by": "user"})
-        tmp = LABELS.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
-        os.replace(tmp, LABELS)  # yarım yazılmış dosya etiketleri silmesin
+            rows.append({"text": text, "label": label, "src": f"{ch}:panel", "by": "user", "ch": ch, "id": str(message_id)})
+        _write_labels(rows)
     if train:
         retrain()
     else:
@@ -398,43 +459,96 @@ def teach(ch, message_id, label, train=True):
             _pending += 1
 
 
-def train():
-    """Yayın değerlendirme: biriken etiketlerle tek seferde yeniden eğitir."""
+def relabel(sid, label):
+    """Etiketlerim: etiketi değiştirir (label '0'/'R') ya da siler (None). sid: etiketin crc kimliği."""
     global _pending
+    if label not in ("0", "R", None):
+        raise ValueError("Etiket 0, R ya da boş olmalı")
+    with _file_lock:
+        rows = _read_labels()
+        hit = [r for r in rows if _sid(r["text"]) == str(sid)]
+        if not hit:
+            raise ValueError("Etiket bulunamadı")
+        if label is None:
+            rows = [r for r in rows if r not in hit]
+        else:
+            for r in hit:
+                r["label"] = label
+        _write_labels(rows)
     with _lock:
-        _pending = 0
+        _pending += 1
+
+
+def train():
+    """Yayın değerlendirme: biriken etiketlerle tek seferde yeniden eğitir; şimdiki puanlar 'önceki' olur."""
+    global _pending, _shift
+    with _lock:
+        _pending, _shift = 0, True
     retrain()
 
 
-_known = (None, set())  # (etiket dosyasının değişme anı, etiketli metinlerin key() hali)
+def reset():
+    """Etiketleri sıfırlar: dosya tarihli yedeğe taşınır, model kalkar (yeniden etiketlenene kadar Dikkat sessizdir)."""
+    global _pending
+    with _file_lock:
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+        for f in (LABELS, STATE):
+            if f.exists():
+                os.replace(f, f.with_name(f"{f.stem}-yedek-{stamp}{f.suffix}"))
+    with _lock:
+        _pending = 0
+    retrain()  # dosya yok: model None olur; o an süren bir eğitim de bittikten sonra yeniden çalışır
+
+
+_known = (None, {})  # (etiket dosyasının değişme anı, {lid: etiket})
 
 
 def labeled():
     global _known
     t = LABELS.stat().st_mtime if LABELS.exists() else None
     if t != _known[0]:
-        _known = (t, {key(r["text"])[0] for r in json.loads(LABELS.read_text(encoding="utf-8"))} if t else set())
+        _known = (t, {lid(r["text"]): r["label"] for r in _read_labels()})
     return _known[1]
 
 
-def replay(t0, t1, after_at, after_id, n=500):
-    """Yayın değerlendirme: t0..t1 arasındaki mesajlar (at, id) sırasıyla, after'dan sonraki n tanesi; her birine modelin ham risk puanı.
-    Muaflar ve yalnızca emote/emojiden oluşan mesajlar puanlanmaz (risk None); known: aynı metin (key) zaten etiketli."""
-    if _model is None and LABELS.exists() and not _training:
+def _ensure_model():
+    if _model is None and LABELS.exists() and not _tried:  # açılıştan beri hiç eğitilmediyse; yoksa her istekte yeniden eğitirdi
         retrain()
-    rows = db._q("SELECT id, at, user_id, username, content, deleted, exempt, identity FROM messages WHERE imported=0 AND at BETWEEN ? AND ? "
-                 "AND (at > ? OR (at = ? AND id > ?)) ORDER BY at, id LIMIT ?", t0, t1, after_at, after_at, after_id, n)
-    known, model, out = labeled(), _model, []
+
+
+def score(text, exempt=False):
+    """Modelin ham risk puanı (yüzde); model yoksa, muafsa ya da metin sadeleşince boş kalıyorsa None."""
+    k, plain = key(text or "")
+    m = _model
+    return round(100 * m.score(risk.features(text, plain))) if m and k and not exempt else None
+
+
+def scan(before_at, before_id, n=500):
+    """Model taraması: kanalın mesajları yeniden eskiye, (at, id) imlecinden öncekiler; her birine ham puan ve varsa senin etiketin."""
+    _ensure_model()
+    rows = db._q("SELECT id, at, user_id, username, content, deleted, exempt, identity FROM messages WHERE imported=0 "
+                 "AND (at < ? OR (at = ? AND id < ?)) ORDER BY at DESC, id DESC LIMIT ?", before_at, before_at, before_id, n)
+    known, out = labeled(), []
     for r in map(dict, rows):
         text = r["content"] or ""
-        k, plain = key(text)
         try:
             color = (json.loads(r.pop("identity") or "null") or {}).get("color")
         except ValueError:
             color = None
-        s = round(100 * model.score(risk.features(text, plain))) if model and k and not r["exempt"] else None
-        out.append({**r, "color": color, "key": k, "risk": s, "known": k in known})
+        out.append({**r, "color": color, "key": lid(text), "risk": score(text, r["exempt"]), "label": known.get(lid(text))})
     return out
+
+
+def labels_view():
+    """Etiketlerim: senin etiketlerin, son iki eğitimdeki puanları ve test etiketi mi."""
+    st = _read_state()["scores"]
+    out = []
+    for r in _read_labels():
+        sid = _sid(r["text"])
+        before, now = st.get(sid) or [None, None]
+        out.append({"sid": sid, "text": r["text"], "label": r["label"], "ch": r.get("ch") or r.get("src", "").split(":")[0],
+                    "before": before, "now": now, "test": is_test(r["text"])})
+    return {**status(), "labels": out, "test": _read_state()["test"]}  # status'taki "labels" (dosya var mı) ezilsin
 
 
 def selftest():  # tests/test_bot.py çağırır

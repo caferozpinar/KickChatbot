@@ -131,6 +131,44 @@ def review_marks(hours=6):
     return out
 
 
+def punishments(kinds, before, n):
+    """Yayın değerlendirme (ceza incelemesi): before anından eski, yeniden eskiye en çok n kayıt.
+    ban/timeout: kişinin o andan önceki son 5 mesajı (kanalda mesajı yoksa ceza kaydındaki kendi mesajları, at'siz);
+    silinen: silinmiş her mesaj tek kayıt. Sadakat ödülü timeout'u ceza değildir, alınmaz.
+    shortcut: imleç yalnızca zamana bakar, aynı saniye-altı anda iki kayıt varsa biri atlanabilir; sorun olursa (at, id)'ye geç."""
+    out = []
+    acts = [k for k in kinds if k in ("ban", "timeout")]
+    if acts:
+        for v in _q(f"SELECT id, at, user_id, username, rule, action, detail, evidence FROM violations WHERE action IN ({','.join('?' * len(acts))}) "
+                    "AND rule != 'odul' AND at < ? ORDER BY at DESC LIMIT ?", *acts, before, n):
+            msgs = [dict(m) for m in _q("SELECT id, at, content, deleted FROM messages WHERE user_id = ? AND at <= ? ORDER BY at DESC LIMIT 5",
+                                         v["user_id"], v["at"] + 1)][::-1]
+            if not msgs:
+                msgs = [{"id": m["id"], "at": None, "content": m["content"], "deleted": 0}
+                        for m in json.loads(v["evidence"] or "[]") if m.get("user_id") == v["user_id"]][-5:]
+            out.append({"kind": v["action"], "vid": v["id"], "at": v["at"], "username": v["username"], "rule": v["rule"], "detail": v["detail"], "messages": msgs})
+    if "delete" in kinds:
+        for m in _q("SELECT id, at, username, content, deleted FROM messages WHERE deleted = 1 AND at < ? ORDER BY at DESC LIMIT ?", before, n):
+            out.append({"kind": "delete", "vid": None, "at": m["at"], "username": m["username"], "rule": "", "detail": "",
+                        "messages": [{"id": m["id"], "at": m["at"], "content": m["content"], "deleted": 1}]})
+    return sorted(out, key=lambda x: -x["at"])[:n]
+
+
+def punishment_counts():
+    """Ceza incelemesinin sekme sayıları."""
+    v = dict(_q("SELECT action, COUNT(*) FROM violations WHERE action IN ('ban', 'timeout') AND rule != 'odul' GROUP BY action"))
+    return {"ban": v.get("ban", 0), "timeout": v.get("timeout", 0), "delete": _q("SELECT COUNT(*) FROM messages WHERE deleted = 1")[0][0]}
+
+
+def evidence_text(vid, message_id):
+    """Ceza kaydının kanıtındaki mesajın metni (mesaj kanalda kayıtlı değilse etiketlemek için)."""
+    for r in _q("SELECT evidence FROM violations WHERE id = ?", vid):
+        for m in json.loads(r["evidence"] or "[]"):
+            if m["id"] == message_id:
+                return m["content"]
+    return None
+
+
 _LOG_COLS = "id, at, user_id, username, content, deleted, reply"
 
 
