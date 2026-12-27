@@ -34,6 +34,8 @@ input:focus, select:focus { border-color: var(--accent); }
 .line:hover { background: var(--panel); }
 .line .t { flex: none; width: 62px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .line .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line button.del { flex: none; font-size: 12px; color: var(--muted); background: none; border: 0; cursor: pointer; opacity: 0; }
+.line:hover button.del, .line button.del:focus, .line button.del:disabled { opacity: 1; } .line button.del:hover { color: var(--danger); }
 .line.target { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .line.del .c { color: var(--muted); text-decoration: line-through; }
 .line.del .c::after { content: " (silindi)"; font-size: 11px; display: inline-block; text-decoration: none; }
@@ -157,7 +159,17 @@ function lineEl(m) {
     h("span", { class: "m" },
       m.reply && h("span", { class: "rep" }, "↪ ", m.reply.username, ": ", content(m.reply.content)),
       h("button", { class: "u", style: `color:${color(m.username)}`, onclick: () => who(m.username) }, m.username), ": ",
-      h("span", { class: "c" }, content(m.content))));
+      h("span", { class: "c" }, content(m.content))),
+    !m.deleted && h("button", { class: "del", title: "Mesajı Kick'ten sil", onclick: e => del(m, e.currentTarget) }, "Sil"));
+}
+async function del(m, b) {  // mesaj Kick'ten silinir (yayın kaydından da kalkar)
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ch: S.ch, action: "delete", message_id: m.id }) }), j = await r.json();
+    if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
+    if (j.dry) { b.textContent = "Yazdırma modu, silinmedi"; return; }
+    m.deleted = 1; drawLog(true);
+  } catch (e) { b.textContent = e.message; b.disabled = false; }
 }
 function rowEl(r) {
   const key = r.msgs[0].id, open = S.open.has(key) || r.msgs.some(m => m.id === S.target);
