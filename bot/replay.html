@@ -349,13 +349,14 @@ function applyAI() {
     setStatus(`${n} öneri işaretlendi: kontrol et, yanlışları çevir, "Onayla".`);
   } catch (e) { setStatus(e.message, true); }
 }
-async function approve() {
+async function approve(e) {
   const done = S.cards.filter(c => c.pick);
+  e.currentTarget.disabled = true;  // ikinci tıklama aynı paketi yeniden göndermesin
   try {
     apply(await api("/api/replay/marks", { items: done.map(c => ({ ch: c.ch, message_id: c.id, label: c.pick, ai: c.ai })) }));
     S.cards = S.cards.filter(c => !c.pick); save(); drawCards(); drawBar();
     setStatus(`${done.length} etiket eğitim bekleyenlere eklendi (yapay zekâyla aynı: ${done.filter(c => c.ai === c.pick).length}).`);
-  } catch (e) { setStatus(e.message, true); }
+  } catch (e) { drawCards(); setStatus(e.message, true); }
 }
 async function markCard(i, label) {
   const c = S.cards[i];

@@ -448,6 +448,7 @@ def teach(ch, message_id, label, train=True, text=None, ai=None):
     with _file_lock:
         rows = _read_labels()
         old = next((r for r in rows if lid(r["text"]) == lid(text)), None)
+        changed = not old or old["label"] != label  # aynı etiket yeniden gelirse (çift tıklama) bekleyen sayısı artmaz
         if not old:
             old = {"src": f"{ch}:panel", "by": "user"}
             rows.append(old)
@@ -457,7 +458,7 @@ def teach(ch, message_id, label, train=True, text=None, ai=None):
         _write_labels(rows)
     if train:
         retrain()
-    else:
+    elif changed:
         with _lock:
             _pending += 1
 

@@ -1355,6 +1355,8 @@ class Dikkat(unittest.TestCase):
         row = [r for r in json.loads(dikkat.LABELS.read_text()) if r.get("id") == "a0"][0]
         self.assertEqual((row["label"], row["ai"], row["by"]), ("0", "R", "user"))         # senin kararın; yapay zekânın önerisi yanında
         self.assertEqual(dikkat.status()["pending"], 1)
+        panel.replay_marks({"items": [{"ch": "test", "message_id": "a0", "label": "0", "ai": "R"}]})   # aynı paket ikinci kez
+        self.assertEqual(dikkat.status()["pending"], 1)
 
     def test_ceza(self):
         db.add_message("c1", 7, "ali", "sen bir salaksın", False)
