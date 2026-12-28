@@ -1374,6 +1374,9 @@ class Dikkat(unittest.TestCase):
                          [("delete", ["silinen mesaj"]), ("timeout", ["kanıttaki mesaj"]), ("ban", ["sen bir salaksın"])])
         self.assertEqual(r["counts"], {"ban": 1, "timeout": 1, "delete": 1})
         t = r["items"][1]
+        p = panel.ai_prompt({"items": [{"ch": "test", "message_id": "e1", "vid": t["vid"], "username": "can"}]})["text"]
+        self.assertIn("1. Kişi1: kanıttaki mesaj", p)                                    # kanıttaki mesaj da yapay zekâya sorulur
+        t = r["items"][1]
         panel.replay_mark({"ch": "test", "message_id": "e1", "vid": t["vid"], "label": "R"})   # kanalda olmayan kanıt mesajı da etiketlenir
         self.assertEqual(json.loads(dikkat.LABELS.read_text())[0]["text"], "kanıttaki mesaj")
         r = panel.ceza({"ch": ["test"], "kinds": ["timeout"], "n": ["10"]})

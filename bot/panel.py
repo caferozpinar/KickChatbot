@@ -355,10 +355,11 @@ def replay_mark(body):
 
 
 def replay_marks(body):
-    """Yapay zekâ önerileri onaylanınca: [{ch, message_id, label, ai}] hepsi eğitim bekleyenlere."""
+    """Yapay zekâ önerileri onaylanınca: [{ch, message_id, label, ai, vid}] hepsi eğitim bekleyenlere (vid: mesaj ceza kaydının kanıtında)."""
     for it in body["items"]:
         _use(it["ch"])
-        dikkat.teach(it["ch"], it["message_id"], it["label"], train=False, ai=it.get("ai"))
+        text = db.evidence_text(int(it["vid"]), str(it["message_id"])) if it.get("vid") else None
+        dikkat.teach(it["ch"], it["message_id"], it["label"], train=False, text=text, ai=it.get("ai"))
     return dikkat.status()
 
 
@@ -384,9 +385,10 @@ def ai_prompt(body):
     for it in body["items"]:
         _use(it["ch"])
         m = db.message(str(it["message_id"]))
-        if not m:
+        text = m["content"] if m else db.evidence_text(int(it["vid"]), str(it["message_id"])) if it.get("vid") else None
+        if text is None:
             raise ValueError("Mesaj bulunamadı: " + str(it["message_id"]))
-        msgs.append({"username": m["username"], "content": m["content"] or ""})
+        msgs.append({"username": m["username"] if m else str(it.get("username") or "Kişi"), "content": text or ""})
     lines, _ = llm.mask(msgs, body["items"][0]["ch"])
     words = set(re.findall(r"[a-z]+", " ".join(dikkat.key(m["content"])[1] for m in msgs)))
     asked = {dikkat.lid(m["content"]) for m in msgs}
