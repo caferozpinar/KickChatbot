@@ -219,6 +219,7 @@ class Watch:
             out["ordinary"] = self._ordinary(m["at"], uid, k, plain, m["content"] or "")
             if not out["ordinary"]:
                 out["risk"] = s = round(100 * self.model.score(risk.features(m["content"] or "", plain)))
+                s = {"0": 0, "R": 100}.get(labeled().get(k or text), s)  # aynı mesajı etiketlediysen senin etiketin geçer
                 q, k = self.scores, c["budget"] * 6
                 while q and m["at"] - q[0][0] > 1800:
                     q.popleft()

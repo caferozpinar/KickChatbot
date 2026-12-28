@@ -1383,6 +1383,28 @@ class Dikkat(unittest.TestCase):
         self.assertEqual([(a["message_id"], a["why"][0][:4]) for a in dikkat.alerts()], [("d2", "risk")])
         self.assertEqual(len(dikkat.alerts(10 ** 9)), 1)                     # bot yeniden başladı: sayfanın eski sayacı sıfırlanır
 
+    def test_label_wins(self):
+        bad = ["ozzan çöpe otur", "salak ozzan sus"]
+        m = risk.Model().train([(risk.features(t, dikkat.key(t)[1]), y) for y, ts in ((1, bad), (0, ["kolay gelsin herkese"])) for t in ts * 20], lr=0.1, l2=0)
+        dikkat.LABELS.write_text(json.dumps([{"text": "salak ozzan otur", "label": "0"}]))   # bu mesajı risksiz işaretledin
+        ev = lambda i, t: {"message_id": f"d{i}", "content": t, "broadcaster": {"user_id": 1}, "sender": {"user_id": 10 + i, "username": f"k{i}", "identity": {"badges": []}}}
+        CFG["dikkat"] = {"enabled": True, "budget": 1, "risk": 50}
+        with mock.patch.object(dikkat, "_model", m), mock.patch.object(dikkat.threading, "Thread") as th:
+            dikkat.feed("test", ev(1, "merhaba"))
+            dikkat._build(*th.call_args.kwargs["args"])
+            dikkat.feed("test", ev(2, "salak ozzan otur"))
+        self.assertEqual(dikkat.alerts(), [])
+
+    def test_balanced_fit(self):
+        """Ceza incelemesi gibi çoğu riskli etiket: riskliyle kelime paylaşan risksiz etiket yine %50'nin altına düşer."""
+        w = "elma armut kiraz erik ayva incir dut nar kavun karpuz limon portakal".split()
+        rows = [{"text": f"al kizi kucagina {x} salak", "label": "R"} for x in w] + [{"text": f"{x} yavsak", "label": "R"} for x in w]
+        rows += [{"text": "al kizi kucagina tezkin", "label": "0"}, {"text": "kolay gelsin herkese", "label": "0"}]
+        m = risk.from_rows(rows, dikkat.key)
+        s = lambda t: m.score(risk.features(t, dikkat.key(t)[1]))
+        self.assertLess(s("al kizi kucagina tezkin"), 0.5)
+        self.assertGreater(s("al kizi kucagina elma salak"), 0.5)
+
 
 class Autostart(unittest.TestCase):
     @unittest.skipIf(__import__("os").name == "nt", "Linux masaüstü dosyası")

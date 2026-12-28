@@ -30,6 +30,7 @@ def features(text, plain):
         p = f" {w} "
         out.update("c" + p[i:i + n] for n in (3, 4) for i in range(len(p) - n + 1))
         out.add("w" + w)
+    out.update("p" + a + " " + b for a, b in zip(words, words[1:]))  # yan yana kelime çiftleri: kelime sırası da sayılır
     sig = sorted(["L" + k for k, rx in _SIG.items() if rx.search(plain)] + (["L@"] if "@" in text else []))
     out.update(sig)
     out.update(a + "&" + b for i, a in enumerate(sig) for b in sig[i + 1:])
@@ -44,19 +45,22 @@ class Model:
         z = self.b + sum(self.w.get(f, 0.0) for f in feats)
         return 1 / (1 + math.exp(-max(-30, min(30, z))))
 
-    def train(self, data, epochs=10, lr=0.01, l2=3e-3, pos_weight=4.0, seed=1):
+    def train(self, data, epochs=10, lr=0.01, l2=3e-3, pos_weight=4.0, seed=1, decay=0.3, fit=0):
         """data: [(özellikler, 0/1)]. Seyrek SGD; ihlal örnekleri az olduğu için pos_weight kat ağırlıklı.
-        Ayarlar 2.405 etiketli mesajda 5 katlı çapraz doğrulamayla seçildi (AUC 0.79)."""
+        Ayarlar 2.405 etiketli mesajda 5 katlı çapraz doğrulamayla seçildi (AUC 0.79).
+        fit: eğitim etiketlerinin bu oranı doğru tarafa (%50) düşünce durur; epochs üst sınırdır (zıt etiketli benzer metinler hiç oturmaz)."""
         rnd = random.Random(seed)
         data = list(data)
         for ep in range(epochs):
             rnd.shuffle(data)
-            a = lr / (1 + ep * 0.3)
+            a = lr / (1 + ep * decay)
             for f, y in data:
                 g = (self.score(f) - y) * (pos_weight if y else 1.0)
                 self.b -= a * g
                 for i in f:
                     self.w[i] = self.w.get(i, 0.0) * (1 - a * l2) - a * g
+            if fit and sum((self.score(f) >= 0.5) == y for f, y in data) >= fit * len(data):
+                break
         return self
 
 
@@ -70,8 +74,12 @@ def from_labels(path, key, skip=()):
 
 
 def from_rows(rows, key):
-    """Etiket satırlarından model (yayın değerlendirme: hepsi senin etiketin, ağırlık eşit)."""
-    return Ensemble([Model().train([(features(r["text"], key(r["text"])[1]), int(r["label"] == "R")) for r in rows], seed=s) for s in range(5)])
+    """Etiket satırlarından model (yayın değerlendirme: hepsi senin etiketin). Riskli/risksiz sayısı dengelenir (ceza incelemesi
+    çoğunlukla riskli üretir) ve etiketlerin %98'i doğru tarafa düşene dek eğitilir (en çok 40 tur)."""
+    data = [(features(r["text"], key(r["text"])[1]), int(r["label"] == "R")) for r in rows]
+    pos = sum(y for _, y in data)
+    pw = (len(data) - pos) / pos if pos else 1.0
+    return Ensemble([Model().train(data, epochs=40, lr=0.05, decay=0.05, l2=1e-3, pos_weight=pw, fit=0.98, seed=s) for s in range(5)])
 
 
 def _from(rows, key, skip):
