@@ -1342,6 +1342,20 @@ class Dikkat(unittest.TestCase):
         self.assertIsNone(dikkat._model)
         self.assertIn("en az", dikkat.status()["info"])
 
+    def test_ai_prompt(self):
+        for i in range(12):
+            db.add_message(f"a{i}", 20 + i, f"uzunisim{i}", f"mesaj {'abcdefghijkl'[i]} @uzunisim0 bak", False)
+        dikkat.LABELS.write_text(json.dumps([{"text": "salak herif", "label": "R"}, {"text": "selam millet", "label": "0"}]))
+        items = [{"ch": "test", "message_id": f"a{i}"} for i in range(12)]
+        t = panel.ai_prompt({"items": items})["text"]
+        self.assertNotIn("uzunisim", t)                                                     # kullanıcı adları gizlenir
+        self.assertIn("1 | salak herif", t)
+        self.assertTrue(t.rstrip().endswith("01-10: \n11-12:"))                              # 10'arlı cevap satırları
+        panel.replay_marks({"items": [{"ch": "test", "message_id": "a0", "label": "0", "ai": "R"}]})
+        row = [r for r in json.loads(dikkat.LABELS.read_text()) if r.get("id") == "a0"][0]
+        self.assertEqual((row["label"], row["ai"], row["by"]), ("0", "R", "user"))         # senin kararın; yapay zekânın önerisi yanında
+        self.assertEqual(dikkat.status()["pending"], 1)
+
     def test_ceza(self):
         db.add_message("c1", 7, "ali", "sen bir salaksın", False)
         db.add_message("c2", 7, "ali", "[emote:1:x]", False)

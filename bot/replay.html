@@ -73,6 +73,13 @@ td.txt { overflow-wrap: anywhere; }
 .up { color: var(--danger); } .down { color: var(--accent); }
 tr.off td.txt { color: var(--warn); }
 .empty { color: var(--muted); padding: 24px 16px; text-align: center; font-size: 13px; }
+.ai { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.ai textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 12px/1.4 ui-monospace, monospace; resize: vertical; min-height: 54px; outline: none; }
+.ai textarea:focus { border-color: var(--accent); }
+.ai .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.card.pick-R { box-shadow: inset 3px 0 0 var(--danger); } .card.pick-0 { box-shadow: inset 3px 0 0 var(--accent); }
+.btn.bad.on { background: var(--danger); color: #000; } .btn.good.on { background: var(--accent); color: var(--accent-ink); }
+.sug { font-size: 11px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -113,10 +120,10 @@ const KIND = { ban: "BAN", timeout: "TIMEOUT", delete: "SİLİNEN" };
 // ---- durum: ayarlar, imleçler ve açık kartlar tarayıcıda saklanır (panelde sayfa değişince kaybolmasın)
 const KEY = "egitim.state";
 const S = Object.assign({ ch: "", tab: "ceza", kinds: { ban: true, timeout: false, delete: false }, n: 5, all: false,
-  lo: 70, hi: 100, stop: 5, speed: 300, cur: {}, scan: {}, ceza: [], cards: [], seen: [], sort: "off", filter: "" },
+  lo: 70, hi: 100, stop: 5, speed: 300, cur: {}, scan: {}, ceza: [], cards: [], seen: [], sort: "off", filter: "", asked: [] },
   (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
 const R = { channels: [], watch: {}, model: "", info: "", training: false, pending: 0, test: null, counts: null, done: false,
-  buf: [], ended: false, fetching: false, playing: false, timer: null, seen: new Set(S.seen), labels: null, loading: false };
+  buf: [], ended: false, fetching: false, playing: false, timer: null, seen: new Set(S.seen), labels: null, loading: false, aiText: "" };
 const save = () => { S.seen = [...R.seen].slice(-5000); localStorage.setItem(KEY, JSON.stringify(S)); };
 const kindList = () => Object.keys(S.kinds).filter(k => S.kinds[k]);
 const cezaKey = () => `${S.ch}|${kindList().join(",")}|${S.all ? 1 : 0}`;
@@ -162,7 +169,7 @@ function drawSub() {
     const speed = h("select", { "aria-label": "Hız", onchange: e => { S.speed = +e.target.value; save(); } },
       [[100, "Yavaş"], [300, "Hızlı"], [1000, "Çok hızlı"], [3000, "En hızlı"]].map(([v, t]) => h("option", { value: v, selected: v === S.speed }, t)));
     return $("sub").replaceChildren(num("lo", "Risk %", 0, 100, "Bu puan ve üstü"), num("hi", "–", 0, 100, "Bu puan ve altı"),
-      num("stop", "Kaç mesajda dur", 1, 50, "Bu kadar mesaj toplanınca durur"), h("label", { class: "f" }, "Hız", speed), all, h("span", { class: "sep" }),
+      num("stop", "Kaç mesajda dur", 1, 100, "Bu kadar mesaj toplanınca durur"), h("label", { class: "f" }, "Hız", speed), all, h("span", { class: "sep" }),
       R.playing ? h("button", { class: "btn", onclick: pause }, "Durdur")
         : h("button", { class: "btn primary", disabled: R.model !== "hazır" || R.training, title: R.model !== "hazır" ? R.info : "", onclick: play }, "Başlat"),
       h("button", { class: "btn", title: "En yeni mesajdan yeniden başla", onclick: restart }, "Baştan başla"), statusEl);
@@ -235,17 +242,19 @@ async function markCeza(ci, mi, label) {
 
 // ---- model taraması: yeniden eskiye, saniyede S.speed mesaj akar; aralıktaki mesajlar kart olur
 function drawCards() {
-  const card = (c, i) => h("div", { class: "card" },
+  const pick = (i, label) => { S.cards[i].pick = label; save(); drawCards(); };  // öneri varken buton yalnızca seçimi çevirir, "Onayla" kaydeder
+  const card = (c, i) => h("div", { class: "card" + (c.pick ? " pick-" + c.pick : "") },
     h("div", { class: "head" }, h("b", { style: `color:${c.color || color(c.username)}` }, c.username), `${c.ch} · ${full(c.at)}`,
-      labEl(c.label), h("span", { style: "margin-left:auto;color:var(--warn);font-weight:700" }, `%${c.risk}`)),
+      labEl(c.label), c.ai && h("span", { class: "sug" }, `Yapay zekâ: ${c.ai === "R" ? "riskli" : "risksiz"}${c.pick !== c.ai ? " · sen çevirdin" : ""}`),
+      h("span", { style: "margin-left:auto;color:var(--warn);font-weight:700" }, `%${c.risk}`)),
     h("div", { class: "x" + (c.deleted ? " del" : ""), style: "margin:4px 0" }, content(c.content), c.deleted ? " (silindi)" : ""),
     h("div", { class: "btns" },
-      h("button", { class: "btn bad", onclick: () => markCard(i, "R") }, "Riskli"),
-      h("button", { class: "btn good", onclick: () => markCard(i, "0") }, "Risksiz"),
+      h("button", { class: "btn bad" + (c.pick === "R" ? " on" : ""), onclick: () => c.pick ? pick(i, "R") : markCard(i, "R") }, "Riskli"),
+      h("button", { class: "btn good" + (c.pick === "0" ? " on" : ""), onclick: () => c.pick ? pick(i, "0") : markCard(i, "0") }, "Risksiz"),
       !c.deleted && !R.watch[c.ch] && h("button", { class: "btn", title: "Mesajı Kick'ten sil (yayın kaydından da kalkar)", onclick: e => del(i, e.currentTarget) }, "Sil"),
       h("button", { class: "btn", title: "Etiketlemeden kapat", onclick: () => { S.cards.splice(i, 1); save(); drawCards(); } }, "Geç"),
       h("a", { href: "#", onclick: e => { e.preventDefault(); around(c.ch, c.id); } }, "çevresi")));
-  $("cards").replaceChildren(h("h3", null, `Değerlendirilecek (${S.cards.length})`),
+  $("cards").replaceChildren(h("h3", null, `Değerlendirilecek (${S.cards.length})`), S.cards.length > 0 && aiBox(),
     ...(S.cards.length ? S.cards.map(card) : [h("div", { class: "empty" }, R.model === "hazır" ? "Seçtiğin aralıkta bir mesaj gelince durur ve mesaj burada görünür." : R.info || "Model yok.")]));
 }
 async function fetchMore() {
@@ -294,6 +303,59 @@ function step(m) {
   S.cards.push({ ...m, ch: S.ch });
   drawCards();
   if (S.cards.length >= S.stop) { pause(); setStatus(`${S.cards.length} mesaj toplandı. Değerlendirip yeniden başlat.`); }
+}
+// ---- yapay zekâ: kartlar numaralı metin olarak kopyalanır, cevap 10'arlı satırlar halinde yapıştırılır, öneriler kontrol edilip onaylanır
+function aiBox() {
+  const picked = S.cards.filter(c => c.pick).length;
+  const box = h("textarea", { placeholder: "Yapay zekânın cevabını buraya yapıştır (01-10: 0100000000 …)", oninput: e => R.aiText = e.target.value });
+  box.value = R.aiText;
+  return h("div", { class: "ai" },
+    h("div", { class: "row" },
+      h("button", { class: "btn", title: "Kartları kurallar ve kendi etiketlerinden örneklerle birlikte kopyalar; kullanıcı adları gizlenir", onclick: copyAI }, `Yapay zekâ için kopyala (${S.cards.length})`),
+      picked > 0 && h("button", { class: "btn primary", title: "Seçili etiketleri eğitim bekleyenlere ekle", onclick: approve }, `Onayla (${picked})`),
+      picked > 0 && h("button", { class: "btn", onclick: () => { S.cards.forEach(c => { delete c.pick; delete c.ai; }); save(); drawCards(); } }, "Önerileri temizle")),
+    box,
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: applyAI }, "Cevabı uygula")));
+}
+async function copyAI() {
+  try {
+    S.asked = S.cards.map(c => c.id); save();
+    const r = await api("/api/replay/prompt", { items: S.cards.map(c => ({ ch: c.ch, message_id: c.id })) });
+    try { await navigator.clipboard.writeText(r.text); setStatus(`${S.cards.length} mesaj kopyalandı. Yapay zekâya yapıştır, cevabını aşağıdaki kutuya koy.`); }
+    catch (e) { R.aiText = r.text; drawCards(); document.querySelector(".ai textarea").select(); setStatus("Pano kullanılamadı: metin kutuda, Ctrl+C ile kopyala.", true); }
+  } catch (e) { setStatus(e.message, true); }
+}
+function parseAI(text, n) {  // "01-10: 0100000000" satırları; eksik ya da kayık satır varsa hiçbirini işaretleme
+  const got = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.replace(/[`*]/g, "").match(/^\s*(\d+)\s*[-–]\s*(\d+)\s*:\s*([01\s]*)$/);
+    if (!m) continue;
+    const a = +m[1], b = +m[2], bits = m[3].replace(/\s/g, "");
+    if (bits.length !== b - a + 1) throw new Error(`${m[1]}-${m[2]} satırında ${b - a + 1} rakam olmalı, ${bits.length} var. Hiçbiri işaretlenmedi.`);
+    [...bits].forEach((x, k) => got.set(a + k, x));
+  }
+  const miss = [...Array(n).keys()].map(i => i + 1).filter(i => !got.has(i));
+  if (miss.length) throw new Error(`${miss.length} mesajın cevabı yok (ilki ${miss[0]}). Hiçbiri işaretlenmedi.`);
+  if ([...got.keys()].some(k => k > n)) throw new Error(`Cevapta ${n} mesajdan fazlası var. Hiçbiri işaretlenmedi.`);
+  return [...Array(n).keys()].map(i => got.get(i + 1) === "1" ? "R" : "0");
+}
+function applyAI() {
+  if (!S.asked.length) return setStatus("Önce \"Yapay zekâ için kopyala\".", true);
+  try {
+    const labs = parseAI(R.aiText, S.asked.length), by = new Map(S.asked.map((id, i) => [id, labs[i]]));
+    let n = 0;
+    for (const c of S.cards) if (by.has(c.id)) { c.ai = c.pick = by.get(c.id); n++; }
+    R.aiText = ""; save(); drawCards();
+    setStatus(`${n} öneri işaretlendi: kontrol et, yanlışları çevir, "Onayla".`);
+  } catch (e) { setStatus(e.message, true); }
+}
+async function approve() {
+  const done = S.cards.filter(c => c.pick);
+  try {
+    apply(await api("/api/replay/marks", { items: done.map(c => ({ ch: c.ch, message_id: c.id, label: c.pick, ai: c.ai })) }));
+    S.cards = S.cards.filter(c => !c.pick); save(); drawCards(); drawBar();
+    setStatus(`${done.length} etiket eğitim bekleyenlere eklendi (yapay zekâyla aynı: ${done.filter(c => c.ai === c.pick).length}).`);
+  } catch (e) { setStatus(e.message, true); }
 }
 async function markCard(i, label) {
   const c = S.cards[i];

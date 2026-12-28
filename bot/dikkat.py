@@ -434,10 +434,10 @@ def _write_labels(rows):
     os.replace(tmp, LABELS)  # yarım yazılmış dosya etiketleri silmesin
 
 
-def teach(ch, message_id, label, train=True, text=None):
+def teach(ch, message_id, label, train=True, text=None, ai=None):
     """Moderatörün düzeltmesi: mesaj (kanalın kayıtlı mesajı) risksiz '0' ya da riskli 'R'. Etiket havuzuna yazılır, model yeniden eğitilir.
     Aynı (sadeleşmiş) metne daha önce etiket verilmişse o değişir. train=False: yalnızca yazılır, eğitim train() ile toplu yapılır.
-    text: mesaj kanalda kayıtlı değilse (ceza kaydının kanıtından) metni."""
+    text: mesaj kanalda kayıtlı değilse (ceza kaydının kanıtından) metni. ai: yapay zekânın önerisi ('0'/'R'), varsa etiketin yanında saklanır."""
     global _pending
     if label not in ("0", "R"):
         raise ValueError("Etiket 0 ya da R olmalı")
@@ -448,10 +448,12 @@ def teach(ch, message_id, label, train=True, text=None):
     with _file_lock:
         rows = _read_labels()
         old = next((r for r in rows if lid(r["text"]) == lid(text)), None)
-        if old:
-            old.update(label=label, text=text, ch=ch, id=str(message_id))
-        else:
-            rows.append({"text": text, "label": label, "src": f"{ch}:panel", "by": "user", "ch": ch, "id": str(message_id)})
+        if not old:
+            old = {"src": f"{ch}:panel", "by": "user"}
+            rows.append(old)
+        old.update(text=text, label=label, ch=ch, id=str(message_id))
+        if ai in ("0", "R"):
+            old["ai"] = ai
         _write_labels(rows)
     if train:
         retrain()
