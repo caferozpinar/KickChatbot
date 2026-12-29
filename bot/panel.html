@@ -25,8 +25,9 @@ header { position: sticky; top: 0; z-index: 5; display: flex; align-items: cente
 .pill.ok { color: var(--text); } .pill.ok::before { background: var(--accent); }
 .pill.bad { color: var(--text); } .pill.bad::before { background: var(--danger); }
 .pill.warn { color: var(--text); } .pill.warn::before { background: var(--warn); }
-.layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
-nav { position: sticky; top: 58px; align-self: start; padding: 18px 10px; display: flex; flex-direction: column; gap: 2px; }
+.layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); }
+nav { position: sticky; top: var(--head, 58px); align-self: start; max-height: calc(100vh - var(--head, 58px)); overflow-y: auto; overscroll-behavior: contain;
+  padding: 18px 10px; display: flex; flex-direction: column; gap: 2px; }
 nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border: 0;
   background: none; padding: 9px 12px; border-radius: 8px; color: var(--muted); cursor: pointer; }
 nav button:hover { background: var(--panel); color: var(--text); }
@@ -36,9 +37,10 @@ nav button.off { opacity: .5; } nav .tag { font-size: 10px; border: 1px solid va
 .mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px 18px; }
 .mods > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .count { background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: 99px; }
-main { padding: 22px 20px 110px; min-width: 0; }
+main { padding: 22px 20px 110px; min-width: 0; max-width: 970px; }
 .profframe { display: block; width: 100%; min-height: 300px; border: 0; background: var(--bg); }
-.wide .layout { max-width: none; } .wide main { padding-bottom: 12px; }
+.wide main { max-width: none; padding-bottom: 12px; }
+body:has(.savebar.show) main { padding-bottom: 110px; }  /* kaydet çubuğu son alanı örtmesin */
 .chatframe { display: block; width: 100%; height: calc(100vh - 150px); min-height: 420px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 h1 { font-size: 20px; margin: 0 0 4px; }
 .lead { color: var(--muted); margin: 0 0 18px; max-width: 70ch; }
@@ -142,9 +144,10 @@ table.usertable.fixed { table-layout: fixed; } table.usertable.fixed th, table.u
 .savebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: none; align-items: center; gap: 14px;
   background: var(--raised); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 14px 10px 18px; box-shadow: 0 10px 30px rgba(0,0,0,.5); z-index: 9; }
 .savebar.show { display: flex; }
-.toast { position: fixed; right: 20px; top: 70px; background: var(--raised); border: 1px solid var(--line); border-left: 4px solid var(--accent);
-  padding: 10px 14px; border-radius: 8px; max-width: 420px; z-index: 10; overflow-wrap: anywhere; }
-.toast.err { border-left-color: var(--danger); }
+#toasts { position: fixed; right: 20px; top: calc(var(--head, 58px) + 12px); z-index: 10; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toast { background: var(--raised); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  padding: 10px 14px; border-radius: 8px; max-width: 420px; overflow-wrap: anywhere; }
+.toast.err { border-left-color: var(--danger); cursor: pointer; } .toast.err::after { content: "  ×"; color: var(--muted); }
 .result { margin-top: 10px; font-size: 13px; }
 .steps { margin: 0 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .steps code, .copy { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
@@ -155,9 +158,12 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
 #power.on { color: var(--danger); } #power.off { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .result .hit { color: var(--danger); font-weight: 600; } .result .clean { color: var(--accent); }
 @media (max-width: 760px) {
+  header { position: static; padding: 8px 12px; gap: 8px; } .pill { font-size: 11px; padding: 2px 8px; }
   .layout { grid-template-columns: 1fr; }
-  nav { position: static; flex-direction: row; overflow-x: auto; padding: 10px 14px 0; }
-  nav button { white-space: nowrap; } nav .group { display: none; } nav button.on { box-shadow: inset 0 -3px 0 var(--accent); }
+  nav { position: static; max-height: none; flex-direction: row; align-items: center; overflow-x: auto; padding: 10px 14px 0; }
+  nav button { white-space: nowrap; } nav .group { white-space: nowrap; padding: 0 2px 0 12px; } nav button.on { box-shadow: inset 0 -3px 0 var(--accent); }
+  .savebar { left: 10px; right: 10px; bottom: 10px; transform: none; flex-wrap: wrap; justify-content: flex-end; }
+  #toasts { left: 10px; right: 10px; top: 10px; }
 }
 .kchat { background: #0b0b0c; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 6px; word-break: break-word; }
 .kchat b { color: var(--accent); margin-right: 4px; }
@@ -180,12 +186,13 @@ a.btn { text-decoration: none; display: inline-block; color: var(--accent); }
   <div class="spacer"></div>
   <div id="pills" class="row"></div>
   <button class="btn" id="power"></button>
-  <button class="btn danger" id="quit" title="Botu tamamen kapatır">Kapat</button>
+  <button class="btn danger" id="quit" title="Bütün kanallarla birlikte uygulamayı kapatır">Uygulamayı kapat</button>
 </header>
 <div class="layout">
   <nav id="nav"></nav>
   <main id="main"></main>
 </div>
+<div id="toasts" aria-live="polite"></div>
 <div class="savebar" id="savebar"><span>Kaydedilmemiş değişiklik var</span>
   <button class="btn" id="discard">Vazgeç</button><button class="btn primary" id="save">Kaydet</button></div>
 <script>
@@ -225,11 +232,12 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || ("Hata " + r.status));
   return j;
 }
+// Başarı mesajı geçicidir; hata tıklanıp kapatılana kadar kalır, aynısı üst üste birikmez.
 function toast(text, err) {
-  document.querySelectorAll(".toast").forEach(t => t.remove());
-  const t = h("div", { class: "toast" + (err ? " err" : "") }, text);
-  document.body.append(t);
-  setTimeout(() => t.remove(), err ? 7000 : 3000);
+  $("toasts").querySelectorAll(".toast").forEach(t => (err ? t.classList.contains("err") && t.textContent === text : !t.classList.contains("err")) && t.remove());
+  const t = h("div", { class: "toast" + (err ? " err" : ""), role: err ? "alert" : "status", title: err ? "Kapatmak için tıkla" : "", onclick: () => err && t.remove() }, text);
+  $("toasts").append(t);
+  if (!err) setTimeout(() => t.remove(), 3000);
 }
 const get = path => path.split(".").reduce((o, k) => o[k], cfg);
 function set(path, value) {
@@ -251,7 +259,7 @@ function text(path, label, hint) {
     h("input", { type: "text", value: get(path), oninput: e => set(path, e.target.value) }), hint && h("span", { class: "hint" }, hint));
 }
 function toggle(path, label, hint) {
-  return h("label", { class: "switch" }, h("input", { type: "checkbox", checked: get(path), onchange: e => set(path, e.target.checked) }),
+  return h("label", { class: "switch" }, h("input", { type: "checkbox", checked: get(path), onchange: e => { set(path, e.target.checked); renderTop(); } }),
     h("span", null, h("b", null, label), hint && h("span", { class: "hint" }, hint)));
 }
 // Emoteler bir kez çekilir; önizleme ve seçici aynı listeyi kullanır.
@@ -1040,6 +1048,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
   },
 };
 
+const kept = {};  // İnceleme kartlarında yazılan süre ve gerekçe: liste yenilenince kaybolmasın
 function itemCard(v) {
   const users = new Map([[v.user_id, v.username]]);
   v.evidence.forEach(m => users.set(m.user_id, m.username));
@@ -1048,10 +1057,11 @@ function itemCard(v) {
     try {
       await api("/api/action", { id: v.id, ...body });
       toast(JSON.parse(saved).dry_run && !["close", "reopen", "reset", "teach"].includes(body.action) ? "Yazdırma modu açık: aksiyon uygulanmadı, yalnızca kaydedildi" : "Tamam");
+      if (body.action === "teach") delete kept["n" + v.id];
       itemsKey = ""; await loadItems(); await poll();
     } catch (e) { toast(e.message, true); }
   };
-  const note = h("input", { type: "text", maxlength: 200, placeholder: "istersen sebebini yaz (ör. isim + senin = kişiye yönelik)" });
+  const note = h("input", { type: "text", maxlength: 200, placeholder: "istersen sebebini yaz (ör. isim + senin = kişiye yönelik)", value: kept["n" + v.id] ?? "", oninput: e => kept["n" + v.id] = e.target.value });
   const teach = label => act({ action: "teach", label, note: note.value });
   return h("section", { class: "card" },
     h("div", { class: "item-head" },
@@ -1062,9 +1072,10 @@ function itemCard(v) {
     h("div", { class: "msgs" }, v.evidence.map(m => h("div", { class: "msg" }, h("span", { class: "u" }, m.username), h("span", { class: "t" }, msgText(m)),
       h("button", { class: "btn small danger", onclick: () => act({ action: "delete", message_id: m.id }) }, "Mesajı sil")))),
     h("div", { class: "users" }, [...users].map(([uid, name]) => {
-      const minutes = h("input", { type: "number", min: 1, max: 10080, value: 10, title: "dakika" });
+      const mk = "m" + v.id + "-" + uid, minutes = h("input", { type: "number", min: 1, max: 10080, step: 1, value: kept[mk] ?? 10, title: "dakika", oninput: e => kept[mk] = e.target.value });
+      const timeout = () => { const m = Number(minutes.value); if (!Number.isInteger(m) || m < 1 || m > 10080) return toast("Süre 1 ile 10080 dakika arasında tam sayı olmalı", true); act({ action: "timeout", user_id: uid, minutes: m }); };
       return h("div", { class: "row" }, h("span", { class: "who", style: "min-width:120px" }, name),
-        minutes, h("button", { class: "btn small", onclick: () => act({ action: "timeout", user_id: uid, minutes: Math.trunc(Number(minutes.value)) }) }, "dk timeout"),
+        minutes, h("button", { class: "btn small", onclick: timeout }, "dk timeout"),
         h("button", { class: "btn small danger", onclick: () => act({ action: "ban", user_id: uid }, `${name} kalıcı olarak banlansın mı?`) }, "Banla"),
         cfg.cross_ban && h("button", { class: "btn small danger", title: "Cross ban'e katılan bütün kanallarda kalıcı ban", onclick: () => act({ action: "crossban", user_id: uid }, `${name} cross ban'e katılan bütün kanallarda banlansın mı?`) }, "Cross ban"),
         h("button", { class: "btn small", onclick: () => act({ action: "unban", user_id: uid }) }, "Cezayı kaldır"),
@@ -1083,15 +1094,18 @@ function itemCard(v) {
 let drawn = null, drawnCh = null;  // en son çizilen sayfa ve o sırada seçili kanal
 const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
 function renderTop() {
+  const navY = $("nav").scrollTop;
   $("nav").replaceChildren(...NAV.flatMap(([g, pages]) => [h("div", { class: "group" }, g), ...pages.map(([k, l]) => {
     const off = MODULES[k] && !get(MODULES[k]);
     return h("button", { class: (page === k ? "on" : "") + (off ? " off" : ""), onclick: () => go(k) }, l,
       k === "inceleme" && openCount ? h("span", { class: "count" }, openCount) : k === "notgir" && status.unnoted ? h("span", { class: "count" }, status.unnoted) : off ? h("span", { class: "tag" }, "kapalı") : null);
   })]));
+  $("nav").scrollTop = navY;
   $("channel").replaceChildren(...cfg.channels.map(c => h("option", { value: c.slug }, c.slug)));
   $("channel").hidden = !cfg.channels.length;
   if (current()) $("channel").value = current().slug;
-  $("power").textContent = status.running ? "Durdur" : "Başlat";
+  $("power").textContent = status.running ? "Kanalı durdur" : "Kanalı başlat";
+  $("power").title = (current()?.slug || "") + " kanalında botu " + (status.running ? "durdurur" : "başlatır") + "; diğer kanallar etkilenmez";
   $("power").className = "btn " + (status.running ? "on" : "off");
   $("pills").replaceChildren(
     h("span", { class: "pill " + (status.running ? "ok" : "warn") }, status.running ? "Çalışıyor" : "Durduruldu"),
@@ -1106,6 +1120,7 @@ function renderTop() {
 function render() {
   renderTop();
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
+  if (location.hash.slice(1) !== page) history.replaceState(null, "", "#" + page);  // geçersiz adres: görünen sayfaya eşitle
   document.body.classList.toggle("wide", page === "chat" || page === "chatlog" || page === "replay" || page === "profil" || page === "crossban" || page === "dikkat");
   const frame = { chat: chatFrame, chatlog: logFrame, replay: replayFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
   if (!(frame && $("main").contains(frame) && (page !== "dikkat" || drawnCh === current()?.slug))) {  // Dikkat'in ayarı kanala ait: kanal değişince yeniden çiz
@@ -1343,6 +1358,8 @@ async function quit() {
 $("quit").onclick = quit;
 $("discard").onclick = () => { cfg = JSON.parse(saved); render(); };
 $("channel").onchange = e => selectChannel(e.target.value);
+new ResizeObserver(() => document.body.style.setProperty("--head", document.querySelector("header").offsetHeight + "px")).observe(document.querySelector("header"));
+window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (k !== page) go(k); });  // tarayıcıda geri / ileri
 // Sekmeyi kapatmak uygulamayı da kapatır: tarayıcı onay sorar; onaylanırsa sayfa kapanırken sunucuya haber gider
 // (sayfa yenilemesinde sunucu 8 sn içinde yeni istek görüp kapanmaz).
 window.addEventListener("beforeunload", e => { if (!leaving) e.preventDefault(); });
