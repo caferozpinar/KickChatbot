@@ -491,6 +491,17 @@ class Handle(unittest.TestCase):
         old["announcements"]["messages"] = [{"text": "eski", "active": True}, "çok eski"]  # devam mesajı yokken kaydedilmiş
         self.assertEqual([m["more"] for m in validate(migrate(old))["announcements"]["messages"]], [[], []])
 
+    def test_stream_start(self, llm, kick):
+        from bot import kick as real
+        self.assertEqual(real._utc("2026-12-29T11:00:00Z"), real._utc("2026-12-29 14:00:00+03:00"))
+        self.assertEqual(real._utc("2026-12-29 11:00:00"), 1798542000)   # saat dilimi yoksa UTC
+        archive._q("DELETE FROM streams")
+        archive.seen_live("Kanal", 100); archive.seen_live("kanal", 100)  # aynı yayın: tek kayıt, son görülme ilerler
+        archive.seen_live("kanal", 900)                                    # yeniden başlatıldı: yeni kayıt
+        got = archive.streams("KANAL")
+        self.assertEqual([s[0] for s in got], [100, 900])
+        self.assertTrue(all(s[1] > 900 for s in got))
+
     def test_announce_mode_kept(self, llm, kick):
         archive._q("DELETE FROM announce")
         self.assertEqual(archive.announce_mode("a"), "auto")

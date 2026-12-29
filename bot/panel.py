@@ -295,12 +295,12 @@ def chatlog(query):
     text, user = one("q").strip()[:100], one("user").strip().lstrip("@")[:50]
     if text or user:
         rows, more = db.log_search(text, user, float(one("before")) if one("before") else None)
-        return {"results": rows, "more": more}
+        return {"results": rows, "more": more, "streams": archive.streams(query["ch"][0])}
     at = float(one("at") or time.time())
     if one("id"):
         m = db.message(one("id"))
         at = m["at"] if m else at
-    return {"messages": db.log_window(at, min(int(one("before", "150")), 500), min(int(one("after", "150")), 500))}
+    return {"messages": db.log_window(at, min(int(one("before", "150")), 500), min(int(one("after", "150")), 500)), "streams": archive.streams(query["ch"][0])}
 
 
 def feed(query):

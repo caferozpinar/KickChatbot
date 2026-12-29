@@ -21,6 +21,7 @@ _SCHEMA = """
     CREATE TABLE IF NOT EXISTS notes(username TEXT PRIMARY KEY, note TEXT, at REAL);
     CREATE TABLE IF NOT EXISTS watchlist(username TEXT PRIMARY KEY COLLATE NOCASE, at REAL);
     CREATE TABLE IF NOT EXISTS announce(channel TEXT PRIMARY KEY, mode TEXT);
+    CREATE TABLE IF NOT EXISTS streams(channel TEXT, started REAL, last REAL, PRIMARY KEY(channel, started));
 """
 
 
@@ -38,6 +39,17 @@ def _q(sql, *args, many=None):
             _con.executemany(sql, many)
             return _con.total_changes - before
         return _con.execute(sql, args).fetchall()
+
+
+def seen_live(channel, started):
+    """Yayın açık görüldü: Kick'in verdiği başlangıç saatiyle kaydedilir (yeniden başlatılan yayın yeni kayıt olur)."""
+    now = time.time()
+    _q("INSERT INTO streams VALUES(?,?,?) ON CONFLICT(channel, started) DO UPDATE SET last = ?", channel.lower(), started, now, now)
+
+
+def streams(channel):
+    """Kanalın kayıtlı yayınları: [[başlangıç, son görülme]], eskiden yeniye."""
+    return [[r["started"], r["last"]] for r in _q("SELECT started, last FROM streams WHERE channel = ? ORDER BY started", channel.lower())]
 
 
 def save_messages(rows):

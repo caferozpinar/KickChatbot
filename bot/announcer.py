@@ -27,7 +27,8 @@ def turn(last, on, mode):
     c = CFG["announcements"]
     try:
         try:
-            STATE["live"] = kick.is_live() if on else None
+            if on:
+                STATE["live"] = kick.is_live()
         except Exception:
             if mode != "on":  # elle açıkken yayın durumu okunamasa da duyuru atılır
                 raise
@@ -47,11 +48,19 @@ def turn(last, on, mode):
 
 
 def run():
-    last, wake = {}, {}  # kanal -> {duyuru metni: son atılma}; kanal -> (son tur zamanı, o turdaki (çalışıyor, mod))
+    last, wake, seen = {}, {}, {}  # kanal -> {duyuru metni: son atılma}; kanal -> (son tur zamanı, o turdaki (çalışıyor, mod)); kanal -> son yayın sorgusu
     while True:
         for slug in slugs():
             CURRENT.set(slug)
             key = (STATE["running"] and channel() is not None and not CFG["watch"] and CFG["announcements"]["enabled"], STATE["announce"])  # izlenen kanala ve kapalı modülde duyuru atılmaz
+            if not STATE["running"]:
+                STATE["live"] = None
+            elif not key[0] and time.time() - seen.get(slug, 0) >= 60:  # duyuru kapalıyken de yayın izlenir: başlangıç saati kaydolsun
+                seen[slug] = time.time()
+                try:
+                    STATE["live"] = kick.is_live()
+                except Exception:
+                    STATE["live"] = None
             at, was = wake.get(slug, (0, None))
             # Bekleme her saniye yeniden hesaplanır: chat yoğunlaşınca uzun bekleme kısalır. Başlat'a basılınca ya da mod değişince beklenmez
             a = CFG["announcements"]

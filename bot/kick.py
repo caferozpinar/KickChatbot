@@ -2,7 +2,7 @@
 import base64, copy, datetime, hashlib, http.server, json, re, secrets, threading, time, tomllib
 import urllib.error, urllib.parse, urllib.request
 
-from . import CFG, CURRENT, DATA, SSL, channel, current, db, save, selected
+from . import CFG, CURRENT, DATA, SSL, archive, channel, current, db, save, selected
 
 AUTH = "https://id.kick.com/oauth"
 API = "https://api.kick.com/public/v1"
@@ -203,7 +203,16 @@ def is_live():
     if CFG["dry_run"] and not logged_in():  # girişsiz denemede yayın açık sayılır
         return True
     data = api("GET", "/channels", broadcaster_user_id=_bid())["data"]
-    return bool(data and (data[0].get("stream") or {}).get("is_live"))
+    s = (data[0].get("stream") or {}) if data else {}
+    if s.get("is_live") and s.get("start_time"):  # chat kayıtlarında mesajın yayın tekrarındaki dakikası bundan hesaplanır
+        archive.seen_live(current(), _utc(s["start_time"]))
+    return bool(s.get("is_live"))
+
+
+def _utc(text):
+    """Kick'in saatini (ör. '2026-12-29T12:00:00Z') unix zamanına çevirir; saat dilimi yazmıyorsa UTC'dir."""
+    d = datetime.datetime.fromisoformat(text.replace("Z", "+00:00").replace(" ", "T"))
+    return (d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)).timestamp()
 
 
 def emotes():
