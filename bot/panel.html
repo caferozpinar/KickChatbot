@@ -204,7 +204,7 @@ const MODULES = { kelime: "blacklist.enabled", caps: "caps.enabled", spam: "spam
   duyuru: "announcements.enabled", komut: "commands.enabled", yardimci: "helpers.enabled", odul: "rewards.enabled", dikkat: "dikkat.enabled" };
 const RULES = { blacklist: "Yasaklı kelime", caps: "Büyük harf", spam: "Spam", etiket: "Etiket", llm: "Yapay zekâ", hedefli: "Hedefli kelime", panel: "Elle", kicklog: "Kicklog", mod: "Başka moderatör", yardimci: "Geçici moderatör", odul: "Sadakat ödülü", bot: "Reklam botu", takip: "Şüpheli takip" };
 const ACTIONS = { dikkat: "dikkat (silinmedi)", unban: "banı açıldı", delete: "mesaj silindi", timeout: "susturuldu (timeout)", ban: "banlandı", inceleme: "inceleme bekliyor", izleme: "takibe alındı", sil: "model sildi", serbest: "model serbest bıraktı" };
-let userQuery = "", userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
+let userQuery = "", userDraft = "", offline = false, redraw = false, userFilter = [], leaving = false, users = null, cfg = null, saved = "", page = location.hash.slice(1), status = {}, openCount = 0, items = [], itemsKey = "", filter = "open";
 
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
@@ -466,13 +466,14 @@ function roomHelper(c) {
   const box = h("textarea", { placeholder: "Açılan sayfadaki yazının tamamını buraya yapıştır (Ctrl+V)", oninput: e => {
     const t = e.target.value, m = /"chatroom"\s*:\s*\{[^{}]*?"id"\s*:\s*(\d+)/.exec(t), plain = /^\s*(\d{3,})\s*$/.exec(t);
     if (!t.trim()) return;
+    if (isDirty()) return toast("Önce kaydedilmemiş ayarları kaydet ya da vazgeç", true);  // yoksa onlar da kaydolur
     if (m && !t.toLowerCase().includes(`"slug":"${c.slug.toLowerCase()}"`)) return toast(`Yapıştırdığın sayfa ${c.slug} kanalına ait değil`, true);
     if (!m && !plain) return toast("Bu yazıda chat odası bulunamadı. Sayfanın tamamını kopyaladığından emin ol (Ctrl+A, sonra Ctrl+C).", true);
     // Sayfa çizildikten sonra ayar yenilenmiş olabilir: kanalı güncel listeden adıyla bul.
     const ch = cfg.channels.find(x => x.slug.toLowerCase() === c.slug.toLowerCase());
     if (!ch) return toast(`${c.slug} kanalı listede yok; sayfayı yenileyip yeniden dene`, true);
     ch.chatroom_id = Number((m || plain)[1]);
-    saveCfg(`${c.slug} kanalının chat odası bağlandı`).then(ok => { if (!ok) ch.chatroom_id = 0; });
+    saveCfg(`${c.slug} kanalının chat odası bağlandı`).then(ok => { if (!ok) { cfg = JSON.parse(saved); render(); } });
   } });
   return h("div", null,
     h("ol", { class: "steps" },
@@ -528,13 +529,14 @@ const VIEWS = {
     async function addChannel() {
       const s = slug.value.trim();
       if (!s) return toast("Kanal adı gerekli", true);
+      if (isDirty()) return toast("Önce kaydedilmemiş ayarları kaydet ya da vazgeç", true);  // yoksa onlar da kaydolur
       if (cfg.channels.some(c => c.slug.toLowerCase() === s.toLowerCase()))
         return toast(`${s} zaten listede. Chat odası bağlı değilse aşağıdaki kutudan bağla.`, true);
       try {
         const { broadcaster_user_id } = await api("/api/resolve", { slug: s });
         cfg.channels.push({ slug: s, chatroom_id: 0, broadcaster_user_id });
         if (!cfg.channel) cfg.channel = s;
-        if (!await saveCfg(`${s} eklendi; şimdi aşağıdaki kutudan chat odasını bağla`)) { cfg.channels.pop(); render(); }  // kaydedilemediyse listede yarım kalmasın
+        if (!await saveCfg(`${s} eklendi; şimdi aşağıdaki kutudan chat odasını bağla`)) { cfg = JSON.parse(saved); render(); }  // kaydedilemediyse listede ve seçili kanalda yarım kalmasın
       } catch (e) { toast(e.message, true); }
     }
     return [
@@ -867,7 +869,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
     const state = u => u.state === "ban" ? h("span", { class: "act ban" }, "Banlı")
       : u.state === "timeout" && u.until > Date.now() / 1000 ? h("span", { class: "act timeout", title: "Bitiş: " + when(u.until) }, "Timeout · " + short(u.until))
       : h("span", { class: "zero" }, "—");
-    const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: userQuery,
+    const search = h("input", { type: "text", maxlength: 50, placeholder: "Kullanıcı adında ara", value: userDraft, oninput: e => userDraft = e.target.value,
       onkeydown: e => { if (e.key === "Enter") { userQuery = search.value.trim(); users = null; render(); } } });
     // Filtre: tıkla -> olanlar (yeşil), bir daha -> olmayanlar (kırmızı), bir daha -> kapalı. Seçilenlerin hepsi birden sağlanmalı.
     const filter = h("div", { class: "tabs wrap", style: "margin:10px 0 0" }, [["banned", "Şu an banlı"], ["timeout", "Şu an timeout'ta"], ["bans", "Ban yemiş"],
@@ -885,7 +887,7 @@ ${msgs.map(m => "- " + m).join("\n")}`;
       botTabs(userBots, k => { userBots = k; users = null; render(); }),
       card(null, h("div", { class: "row" }, h("div", { class: "grow" }, search),
         h("button", { class: "btn", onclick: () => { userQuery = search.value.trim(); users = null; render(); } }, "Ara"),
-        userQuery && h("button", { class: "btn", onclick: () => { userQuery = ""; users = null; render(); } }, "Temizle"), sync), filter),
+        userQuery && h("button", { class: "btn", onclick: () => { userQuery = userDraft = ""; users = null; render(); } }, "Temizle"), sync), filter),
       users.length ? card(null, h("table", { class: "usertable fixed" },
         h("colgroup", null, ["", "175px", "80px", "70px", "50px", "90px", "120px", "140px"].map(w => h("col", w ? { style: "width:" + w } : null))),
         h("thead", null, h("tr", null, h("th", null, "Kullanıcı"), h("th", null, "Durum"), h("th", { class: "n", title: "Silinen mesaj sayısı" }, "Silinen"), h("th", { class: "n" }, "Timeout"),
@@ -1045,7 +1047,7 @@ function itemCard(v) {
     if (sure && !confirm(sure)) return;
     try {
       await api("/api/action", { id: v.id, ...body });
-      toast(cfg.dry_run && !["close", "reopen", "reset", "teach"].includes(body.action) ? "Yazdırma modu açık: aksiyon uygulanmadı, yalnızca kaydedildi" : "Tamam");
+      toast(JSON.parse(saved).dry_run && !["close", "reopen", "reset", "teach"].includes(body.action) ? "Yazdırma modu açık: aksiyon uygulanmadı, yalnızca kaydedildi" : "Tamam");
       itemsKey = ""; await loadItems(); await poll();
     } catch (e) { toast(e.message, true); }
   };
@@ -1079,7 +1081,8 @@ function itemCard(v) {
 
 // ---- çizim ve veri
 let drawn = null, drawnCh = null;  // en son çizilen sayfa ve o sırada seçili kanal
-function render() {
+const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
+function renderTop() {
   $("nav").replaceChildren(...NAV.flatMap(([g, pages]) => [h("div", { class: "group" }, g), ...pages.map(([k, l]) => {
     const off = MODULES[k] && !get(MODULES[k]);
     return h("button", { class: (page === k ? "on" : "") + (off ? " off" : ""), onclick: () => go(k) }, l,
@@ -1098,6 +1101,10 @@ function render() {
     h("span", { class: "pill " + (JSON.parse(saved).dry_run ? "warn" : "ok") }, JSON.parse(saved).dry_run ? "Yazdırma modu" : "Gerçek mod"),
     ...(status.kicklog_down ? [h("span", { class: "pill bad", title: "Kicklog'un kendi arızası. Bekleyenler düzelince kendiliğinden taranır." },
       "Kicklog araması çalışmıyor" + (status.scans ? ` · ${status.scans} kişi bekliyor` : ""))] : []));
+  if (offline) $("pills").replaceChildren(h("span", { class: "pill bad" }, "Bota ulaşılamıyor · bilgiler eski"));  // eski yeşiller güncel sanılmasın
+}
+function render() {
+  renderTop();
   if (!VIEWS[page]) page = ready() && status.logged_in ? "genel" : "kurulum";  // kurulum bitmediyse oradan başla
   document.body.classList.toggle("wide", page === "chat" || page === "chatlog" || page === "replay" || page === "profil" || page === "crossban" || page === "dikkat");
   const frame = { chat: chatFrame, chatlog: logFrame, replay: replayFrame, profil: profFrame, crossban: crossFrame, dikkat: dikkatFrame }[page];
@@ -1127,7 +1134,7 @@ async function openPinned() {
 let logKind = "normal", userBots = false;
 const botTabs = (on, pick) => h("div", { class: "tabs" }, [[false, "Normal"], [true, "Reklam botları"]].map(([k, l]) =>
   h("button", { class: on === k ? "on" : "", onclick: () => pick(k) }, l)));
-function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = q; } if (k === "kayit") logs = null; if (k === "notgir") unnoted = null; if (k === "karaliste") blacklisted = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
+function go(k, q = "") { page = k; location.hash = k; if (k === "kullanici") { users = null; userQuery = userDraft = q; } if (k === "kayit") logs = null; if (k === "notgir") unnoted = null; if (k === "karaliste") blacklisted = null; if (k === "inceleme") { itemsKey = ""; loadItems(); } else render(); }
 let logs = null, logQuery = "", logMore = false, logShow = "";
 const LOG_SHOW = {  // sekmenin alt filtreleri; reklam botlarının hepsi banlı, orada gerekmez
   normal: [["banned", "Banlı"], ["unbanned", "Banı açılan"], ["timeout", "Timeout"], ["deleted", "Silinen mesaj"], ["review", "İnceleme"]],
@@ -1228,7 +1235,11 @@ function unnotedEl(p) {
   return row;
 }
 async function loadUsers() {
-  try { users = await api("/api/users?q=" + encodeURIComponent(userQuery) + "&f=" + userFilter.join(",") + (userBots ? "&bots=1" : "")); if (page === "kullanici") render(); } catch (e) { toast(e.message, true); }
+  try {
+    const d = await api("/api/users?q=" + encodeURIComponent(userQuery) + "&f=" + userFilter.join(",") + (userBots ? "&bots=1" : ""));
+    if (users && JSON.stringify(d) === JSON.stringify(users)) return;  // değişmediyse çizme: yazılan arama ve odak kalsın
+    users = d; if (page === "kullanici" && !typing()) render();
+  } catch (e) { toast(e.message, true); }
 }
 async function loadItems() {
   try {
@@ -1280,12 +1291,13 @@ async function poll() {
   try {
     const s = await api("/api/state"), incoming = JSON.stringify(s.config);
     showNotes(s.notes || []);
-    const changed = JSON.stringify(s.status) !== JSON.stringify(status) || s.open !== openCount || (!cfg || (!isDirty() && incoming !== saved));
-    status = s.status; openCount = s.open; showVersion();
+    const changed = offline || JSON.stringify(s.status) !== JSON.stringify(status) || s.open !== openCount || (!cfg || (!isDirty() && incoming !== saved));
+    offline = false; status = s.status; openCount = s.open; showVersion();
     if (!cfg || (!isDirty() && incoming !== saved)) { cfg = s.config; saved = incoming; }
-    // Ayar sayfasında yazarken yeniden çizme; yalnızca üst bilgi değiştiyse ve odak bir alanda değilse çiz.
-    if (changed && !(document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName))) render();
-  } catch (e) { status = { ...status, chat: false }; }
+    redraw ||= changed;
+    // Ayar sayfasında yazarken sayfayı yeniden çizme (sonra çizilir); üst çubuk her zaman güncel kalır.
+    if (redraw && !typing()) { redraw = false; render(); } else if (changed && cfg) renderTop();
+  } catch (e) { if (!offline) { offline = true; if (cfg) renderTop(); } }
 }
 $("save").onclick = () => saveCfg();
 // Sürüm: bot açılışta GitHub'daki version.txt'yi okur; yeni sürüm varsa bir kez sorulur, onaylanırsa bot kendini günceller.
@@ -1324,7 +1336,7 @@ $("power").onclick = () => power(!status.running);
 async function quit() {
   if (!confirm("Bot tamamen kapatılsın mı? Yeniden açmak için uygulamayı tekrar çalıştırman gerekir.")) return;
   leaving = true;
-  try { await api("/api/quit", {}); } catch (e) {}
+  try { await api("/api/quit", {}); } catch (e) { leaving = false; return toast("Kapanış doğrulanamadı: " + e.message, true); }
   try { pinnedWin?.close(); } catch (e) {}
   document.body.replaceChildren(h("div", { class: "empty", style: "margin:60px auto;max-width:420px" }, "Bot kapatıldı. Bu sekmeyi kapatabilirsin."));
 }
@@ -1337,7 +1349,10 @@ window.addEventListener("beforeunload", e => { if (!leaving) e.preventDefault();
 window.addEventListener("pagehide", () => { if (!leaving) navigator.sendBeacon("/api/bye", new Blob(["{}"], { type: "application/json" })); });
 (async () => {
   await poll();
-  if (!cfg) return $("main").replaceChildren(h("div", { class: "empty" }, "Bota ulaşılamıyor. Uygulama açık mı? Kapalıysa yeniden çalıştır."));
+  while (!cfg) {  // ilk bağlantı olmadıysa vazgeçme, bot açılınca sayfa kendiliğinden gelir
+    $("main").replaceChildren(h("div", { class: "empty" }, "Bota ulaşılamıyor. Uygulama açık mı? Kapalıysa yeniden çalıştır. Tekrar deneniyor…"));
+    await new Promise(r => setTimeout(r, 3000)); await poll();
+  }
   render();
   if (page === "inceleme") loadItems();
   setInterval(() => { poll(); if (page === "inceleme") loadItems(); if (page === "kullanici") loadUsers(); }, 5000);
