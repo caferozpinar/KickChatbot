@@ -288,6 +288,20 @@ def channels_state():
     return out
 
 
+_vods = {}  # kanal -> Kick'teki yayın tekrarlarının son okunduğu an
+
+
+def _streams(ch):
+    """Kanalın yayınları; kayıtlı olmayanlar Kick'teki yayın tekrarlarından tamamlanır (10 dakikada bir okunur)."""
+    if time.time() - _vods.get(ch.lower(), 0) > 600:
+        _vods[ch.lower()] = time.time()
+        try:
+            archive.add_streams(ch, kick.past_streams(ch))
+        except Exception as e:  # okunamazsa yalnızca kayıtlı yayınlar kullanılır
+            print("  [yayın tekrarları]", e, flush=True)
+    return archive.streams(ch)
+
+
 def chatlog(query):
     """Chat kayıtları. q ya da user varsa arama (yeniden eskiye, before: daha eskiler); yoksa at anının (ya da id'li mesajın) çevresi."""
     _use(query["ch"][0])
@@ -295,12 +309,12 @@ def chatlog(query):
     text, user = one("q").strip()[:100], one("user").strip().lstrip("@")[:50]
     if text or user:
         rows, more = db.log_search(text, user, float(one("before")) if one("before") else None)
-        return {"results": rows, "more": more, "streams": archive.streams(query["ch"][0])}
+        return {"results": rows, "more": more, "streams": _streams(query["ch"][0])}
     at = float(one("at") or time.time())
     if one("id"):
         m = db.message(one("id"))
         at = m["at"] if m else at
-    return {"messages": db.log_window(at, min(int(one("before", "150")), 500), min(int(one("after", "150")), 500)), "streams": archive.streams(query["ch"][0])}
+    return {"messages": db.log_window(at, min(int(one("before", "150")), 500), min(int(one("after", "150")), 500)), "streams": _streams(query["ch"][0])}
 
 
 def feed(query):

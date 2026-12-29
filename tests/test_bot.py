@@ -501,6 +501,11 @@ class Handle(unittest.TestCase):
         got = archive.streams("KANAL")
         self.assertEqual([s[0] for s in got], [100, 900])
         self.assertTrue(all(s[1] > 900 for s in got))
+        archive.add_streams("kanal", [(100, 50), (5000, 8000)])            # Kick'teki tekrarlar: canlı kaydın sonu geri gitmez, eksik yayın eklenir
+        self.assertEqual([s[0] for s in archive.streams("kanal")], [100, 900, 5000])
+        self.assertGreater(archive.streams("kanal")[0][1], 900)
+        with mock.patch.object(real, "_http", return_value=[{"start_time": "2026-12-28 00:12:00", "duration": 60000}, {"start_time": "2026-12-29 10:00:00", "duration": 0}]):
+            self.assertEqual(real.past_streams("kanal"), [(real._utc("2026-12-28 00:12:00"), real._utc("2026-12-28 00:13:00"))])  # canlı olan (süresi 0) alınmaz
 
     def test_announce_mode_kept(self, llm, kick):
         archive._q("DELETE FROM announce")

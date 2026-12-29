@@ -47,6 +47,12 @@ def seen_live(channel, started):
     _q("INSERT INTO streams VALUES(?,?,?) ON CONFLICT(channel, started) DO UPDATE SET last = ?", channel.lower(), started, now, now)
 
 
+def add_streams(channel, rows):
+    """Kick'teki yayın tekrarlarından: [(başlangıç, bitiş)]. Canlıyken kaydedilmiş yayının son görülmesi geri gitmez."""
+    _q("INSERT INTO streams VALUES(?,?,?) ON CONFLICT(channel, started) DO UPDATE SET last = MAX(last, excluded.last)",
+       many=[(channel.lower(), a, b) for a, b in rows])
+
+
 def streams(channel):
     """Kanalın kayıtlı yayınları: [[başlangıç, son görülme]], eskiden yeniye."""
     return [[r["started"], r["last"]] for r in _q("SELECT started, last FROM streams WHERE channel = ? ORDER BY started", channel.lower())]

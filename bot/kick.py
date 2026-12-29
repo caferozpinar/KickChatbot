@@ -209,6 +209,12 @@ def is_live():
     return bool(s.get("is_live"))
 
 
+def past_streams(slug):
+    """Kick'te duran yayın tekrarları: [(başlangıç, bitiş)]. Resmi API vermiyor; sitenin kendi adresinden okunur."""
+    vids = _http("GET", f"https://kick.com/api/v2/channels/{urllib.parse.quote(slug)}/videos", agent="Mozilla/5.0") or []
+    return [(s, s + v["duration"] / 1000) for v in vids if v.get("start_time") and v.get("duration") for s in [_utc(v["start_time"])]]
+
+
 def _utc(text):
     """Kick'in saatini (ör. '2026-12-29T12:00:00Z') unix zamanına çevirir; saat dilimi yazmıyorsa UTC'dir."""
     d = datetime.datetime.fromisoformat(text.replace("Z", "+00:00").replace(" ", "T"))
