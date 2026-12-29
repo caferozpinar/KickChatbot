@@ -53,6 +53,13 @@ def _matcher(word, match):
             joined, starts = "".join(ws), itertools.accumulate(map(len, ws), initial=0)
             return next((m.group() for i in starts if (m := pattern.match(joined, i))), None)
         return find
+    if match == "group":  # hepsi mesajda geçerse, sıra önemsiz, ekli hâli de sayılır ('kerem aldatıyor' <- 'abla keremi aldatıyor musun')
+        parts = [re.compile(_pattern(w)) for w in _WORD.findall(normalize(word))]
+        def find(text):
+            ws = _WORD.findall(normalize(text))
+            got = [next((w for w in ws if p.match(w)), None) for p in parts]
+            return " ".join(got) if parts and all(got) else None
+        return find
     if match == "anywhere":  # başka kelimenin içinde de
         return lambda text: (m := pattern.search(normalize(text))) and m.group()
     # variants: kalıptaki her kelime mesajda art arda gelen kelimelerle tek tek eşleşir ('yarrak kafalı' <- 'yarrrrak kafalı')
@@ -64,7 +71,7 @@ def _matcher(word, match):
     return find
 
 
-_SEVERITY = {"delete": 0, "standard": 1, "timeout": 2, "ban": 3}
+_SEVERITY = {"dikkat": -1, "delete": 0, "standard": 1, "timeout": 2, "ban": 3}  # dikkat: silinmez, chatte yeşil işaretlenir
 
 
 def blacklist_hit(text, words, allowed=()):

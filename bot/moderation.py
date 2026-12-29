@@ -465,7 +465,12 @@ def handle(ev, stored=False):
             queue_scan(me)
         bl_on = CFG["blacklist"]["enabled"]
         hit = bl_on and rules.blacklist_hit(text, blacklist(), CFG["blacklist"]["allowed"])
-        if hit:
+        if hit and hit[0]["action"] == "dikkat":  # silinmez, ceza yok: chat penceresinde yeşil görünür, diğer kurallar sürer
+            if hit[0].get("notify"):
+                notify(f"yasaklı kelime: {hit[0]['word']}", uid, name, text)
+            db.log(uid, name, "blacklist", 0, "dikkat", hit[1], [me])
+            print(f"[yasaklı kelime] {name}: {text!r} -> '{hit[1]}', dikkat (işaretlendi)", flush=True)
+        elif hit:
             entry, word = hit
             if entry.get("notify"):
                 notify(f"yasaklı kelime: {entry['word']}", uid, name, text)

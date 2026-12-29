@@ -70,8 +70,8 @@ SHAPE = {
     "rewards": {"enabled": True, "items": [{"title": "", "target": "", "minutes": 1, "message": "", "protect": True}]},
     "dikkat": {"enabled": False, "budget": 1, "risk": 50},
 }
-_CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive"),  # birebir / türevleriyle / her yerde / hassas
-            "action": ("standard", "delete", "timeout", "ban"),
+_CHOICES = {"match": ("exact", "variants", "anywhere", "sensitive", "group"),  # birebir / türevleriyle / her yerde / hassas / grup
+            "action": ("standard", "delete", "timeout", "ban", "dikkat"),
             "do": ("delete", "timeout", "ban"),
             "target": ("self", "input")}  # ödülün cezası: kullanan kişiye / ödüle yazılan kişiye  # geçici moderatör komutunun işlemi   # standart / yalnızca sil / doğrudan timeout / doğrudan ban
 _LIMITS = {"examples": 20000, "text": 500, "url": 200, "response": 450, "warning": 450, "trigger": 30, "message": 450, "more": 500}  # metin uzunluk sınırları (varsayılan 100)

@@ -91,10 +91,11 @@ body:not(.stack) .n { display: none; }
 .chip button { border: 0; background: none; color: var(--muted); padding: 0 3px; }
 .chip button:hover { color: var(--text); }
 /* Renkler: sarı Dikkat, kırmızı hedefli kelime (karar sende), mor reklam botu incelemesi */
-:root { --dikkat: #ffb84d; --hedefli: #ff5f5f; --bot: #b98cff; }
+:root { --dikkat: #ffb84d; --hedefli: #ff5f5f; --bot: #b98cff; --kelime: #4cd97b; }
 .line.mk-dikkat { background: color-mix(in srgb, var(--dikkat) 14%, transparent); box-shadow: inset 3px 0 0 var(--dikkat); }
 .line.mk-hedefli { background: color-mix(in srgb, var(--hedefli) 16%, transparent); box-shadow: inset 3px 0 0 var(--hedefli); }
 .line.mk-bot { background: color-mix(in srgb, var(--bot) 16%, transparent); box-shadow: inset 3px 0 0 var(--bot); }
+.line.mk-kelime { background: color-mix(in srgb, var(--kelime) 14%, transparent); box-shadow: inset 3px 0 0 var(--kelime); }
 .lb { margin-left: 6px; white-space: nowrap; font-size: 11px; }
 .lb button { font-size: 11px; padding: 0 6px; margin-left: 3px; border: 1px solid var(--dikkat); border-radius: 4px; background: none; color: var(--dikkat); cursor: pointer; }
 .lb button:hover { background: color-mix(in srgb, var(--dikkat) 25%, transparent); }
@@ -462,7 +463,8 @@ function drawDrop() {
     h("div", { class: "row" },
       h("span", { class: "legend" }, h("i", { style: "background:var(--dikkat)" }), "Dikkat"),
       h("span", { class: "legend" }, h("i", { style: "background:var(--hedefli)" }), "Hedefli kelime (karar sende)"),
-      h("span", { class: "legend" }, h("i", { style: "background:var(--bot)" }), "Reklam botu incelemesi")),
+      h("span", { class: "legend" }, h("i", { style: "background:var(--bot)" }), "Reklam botu incelemesi"),
+      h("span", { class: "legend" }, h("i", { style: "background:var(--kelime)" }), "Yasaklı kelime (dikkat)")),
     h("h4", null, "Dikkat risk eşiği"),
     dk.length ? h("div", { class: "row" }, ...dk.map(risk)) : h("div", { class: "hint" }, "Dikkat hiçbir kanalda açık değil (panel → Dikkat)."),
     h("div", { class: "hint" }, "Modelin puanı bu yüzde ve üstü olan mesaj Dikkat'e düşer ve sarı görünür."));
@@ -505,7 +507,7 @@ async function pullOnce(slug, col) {
   }
   for (const [id, kind] of Object.entries(r.marks || {})) {  // renk sonradan gelebilir (Dikkat, yapay zekâ): her seferinde yeniden uygulanır
     const l = col.list.querySelector(`.line[data-id="${CSS.escape(id)}"]`);
-    if (l && !l.classList.contains("mk-" + kind)) { l.classList.remove("mk-dikkat", "mk-hedefli", "mk-bot"); l.classList.add("mk-" + kind); }
+    if (l && !l.classList.contains("mk-" + kind)) { l.classList.remove("mk-dikkat", "mk-hedefli", "mk-bot", "mk-kelime"); l.classList.add("mk-" + kind); }
     if (l && kind === "dikkat" && !l.querySelector(".lb")) l.append(labelEl(slug, id));
   }
   if (!r.messages.length) return;

@@ -86,6 +86,12 @@ class Rules(unittest.TestCase):
         for clean in ("yarrak", "kafalı yarrak", "yarrak çok kafalı"):  # kelimeler art arda ve sırayla gelmeli
             self.assertIsNone(self.hit(clean, "yarrak kafalı"), clean)
 
+    def test_blacklist_group(self):
+        for hit in ("abla keremi aldatıyor musun", "aldatıyor musun kerem", "KEREEEM sen aldatıyormusun"):
+            self.assertTrue(self.hit(hit, "kerem aldatıyor", "group"), hit)
+        for clean in ("kerem nerde", "aldatıyor musun", "ezkerem aldatıyor"):     # hepsi geçmeli; kelimenin başından başlar
+            self.assertIsNone(self.hit(clean, "kerem aldatıyor", "group"), clean)
+
     def test_blacklist_exact(self):
         for hit in ("oç", "OÇ", "sen oç!", "OÇ oç"):
             self.assertEqual(self.hit(hit, "oç", "exact").lower(), "oç", hit)
@@ -268,6 +274,13 @@ class Handle(unittest.TestCase):
         kick.ban.reset_mock()
         moderation.handle(event("OÇ", uid=5))                # ilk seferde doğrudan ban
         kick.ban.assert_called_once()
+        CFG["blacklist"]["words"].append({"word": "aldatıyor kerem", "match": "group", "targeted": False, "action": "dikkat", "minutes": 0})
+        kick.delete.reset_mock()
+        moderation.handle(event("abla keremi aldatıyor musun", uid=8))   # dikkat: silinmez, ceza yok, chatte yeşil
+        kick.delete.assert_not_called()
+        self.assertEqual(list(db.review_marks().values()), ["kelime"])
+        moderation.handle(event("kerem aldatıyor oç", uid=8))           # daha ağır kelime de varsa o uygulanır
+        kick.ban.assert_called_with(8, "Yasaklı kelime")
         by = {u["user_id"]: u for u in db.users()}
         self.assertEqual((by[3]["deleted"], by[3]["strikes"]), (2, 0))
         self.assertEqual((by[4]["timeouts"], by[4]["strikes"]), (1, 1))
