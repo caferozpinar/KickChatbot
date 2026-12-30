@@ -82,6 +82,9 @@ button { cursor: pointer; }
 /* Filtreler (Chat kayıtlarındakilerin aynısı): emote mesajlarını gizle, aynı mesajları topla, kullanıcı gizle */
 body.no-emo .line.emo { display: none; }
 body.no-rnd .line.rnd { display: none; }
+/* Beni etiketleyen mesaj mavi parlar (kendi mesajın hariç); kara listedekilerin mesajı açık gri */
+.line.me { background: color-mix(in srgb, #4da6ff 22%, transparent); box-shadow: inset 3px 0 0 #4da6ff; animation: me 1.2s ease-out 2; }
+@keyframes me { 0% { background: color-mix(in srgb, #4da6ff 55%, transparent); } }
 body.stack .line.dup:not(.shown) { display: none; }
 body:not(.stack) .n { display: none; }
 .n { display: inline-block; font-size: 11px; font-weight: 700; color: #062100; background: var(--accent); border-radius: 99px; padding: 0 7px; margin-left: 6px; cursor: pointer; }
@@ -224,6 +227,9 @@ function setAuto(on) {
 const F = { emotes: localStorage.getItem("chat.emotes") === "1", dupes: localStorage.getItem("chat.dupes") === "1", randoms: localStorage.getItem("chat.randoms") === "1", hide: [] };
 try { F.hide = JSON.parse(localStorage.getItem("chat.hide")) || []; } catch (e) {}
 const hideCss = document.head.appendChild(document.createElement("style"));
+const watchCss = document.head.appendChild(document.createElement("style"));
+let nick = "", watched = "";
+const mentionsMe = m => nick && m.username.toLowerCase() !== nick.toLowerCase() && new RegExp(`@${nick.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "i").test(m.content);
 function applyFilters() {
   document.body.classList.toggle("no-emo", F.emotes);
   document.body.classList.toggle("stack", F.dupes);
@@ -315,7 +321,7 @@ function lineEl(ch, m) {
     ["Ban (bu kanal)", () => act(ch, { action: "ban", user_id: m.user_id }, `${m.username} banlandı`)],
     ...(crossOn(ch) ? [["Cross ban (bütün kanallar)", () => act(ch, { action: "crossban", user_id: m.user_id }, `${m.username} cross ban`)]] : [])]) }, icon("ban"));
   const r = m.reply;
-  return h("div", { class: "line" + (m.deleted ? " del" : "") + (emoteOnly(m.content) ? " emo" : "") + (isRandom(m.content) ? " rnd" : ""), "data-id": m.id, "data-u": m.username.toLowerCase(), title: clock(m.at) },
+  return h("div", { class: "line" + (m.deleted ? " del" : "") + (emoteOnly(m.content) ? " emo" : "") + (isRandom(m.content) ? " rnd" : "") + (mentionsMe(m) ? " me" : ""), "data-id": m.id, "data-u": m.username.toLowerCase(), title: clock(m.at) },
     r && h("span", { class: "rep", title: `${r.username}: ${r.content}` }, "↪ ", h("button", { class: "mention", onclick: () => openUser(ch, null, r.username) }, "@" + r.username), ": ", content(r.content)),
     h("span", { class: "qa" },
       !watchOn(ch) && [h("button", { title: "Mesajı sil", onclick: () => act(ch, { action: "delete", message_id: m.id }, "Mesaj silindi") }, icon("trash")), to, ban],
@@ -509,6 +515,8 @@ async function pullOnce(slug, col) {
     col.list.replaceChildren(h("div", { class: "empty" }, "Mesaj bekleniyor…"));
     r = await api(`/api/feed?ch=${encodeURIComponent(slug)}&after=0`);
   }
+  nick = r.nick || "";
+  if (r.watched && r.watched.join() !== watched) { watched = r.watched.join(); watchCss.textContent = r.watched.map(n => `.line[data-u="${CSS.escape(n)}"] .c{color:#b3bdc2}`).join("\n"); }
   const gone = new Set(r.deleted);
   col.list.querySelectorAll(".line:not(.del)").forEach(l => { if (gone.has(l.dataset.id)) l.classList.add("del"); });
   if (r.messages.length) {

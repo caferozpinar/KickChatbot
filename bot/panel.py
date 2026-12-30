@@ -320,7 +320,7 @@ def chatlog(query):
 def feed(query):
     _use(query["ch"][0])
     marks = {**{i: "dikkat" for i in dikkat.marked(query["ch"][0].lower())}, **db.review_marks()}  # inceleme rengi Dikkat'inkinin önüne geçer
-    return {**db.feed(int(query.get("after", ["0"])[0])), "marks": marks}
+    return {**db.feed(int(query.get("after", ["0"])[0])), "marks": marks, "nick": CFG["nick"], "watched": [n.lower() for n in archive.watchlist()]}
 
 
 def dikkat_label(body):
