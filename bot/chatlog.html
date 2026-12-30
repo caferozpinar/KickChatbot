@@ -105,7 +105,7 @@ const params = new URLSearchParams(location.search);
 const S = {  // sayfanın durumu
   ch: params.get("ch") || "", channels: [], msgs: [], target: params.get("id"), at: +params.get("at") || 0,
   q: "", user: "", hits: [], more: false, older: true, newer: true, busy: false, open: new Set(),
-  emotes: localStorage.getItem("log.emotes") !== "0", dupes: localStorage.getItem("log.dupes") !== "0",
+  emotes: localStorage.getItem("log.emotes") !== "0", dupes: localStorage.getItem("log.dupes") !== "0", randoms: localStorage.getItem("log.randoms") === "1",
   hide: (() => { try { return JSON.parse(localStorage.getItem("log.hide")) || []; } catch (e) { return []; } })(),  // gizlenen kullanıcılar (küçük harf)
 };
 function setHide(list) {
@@ -134,6 +134,7 @@ function drawBar() {
     (S.q || S.user) && h("button", { class: "btn", onclick: () => { S.q = S.user = ""; S.hits = []; drawBar(); drawHits(); } }, "Aramayı kapat"),
     h("span", { class: "sep" }),
     pick("emotes", "Emote mesajlarını gizle", "Yalnızca emote'tan oluşan mesajlar gösterilmez"),
+    pick("randoms", "Randomları gizle", "Klavye ezmesi (asjdkl) ve gülme (ahahah, jajaja) mesajları gösterilmez"),
     pick("dupes", "Aynı mesajları topla", "1 dakika içinde tekrar yazılan aynı mesaj ilk yazıldığı satırda sayılır (ör. ×12)"),
     h("span", { class: "sep" }), hideInput(),
     ...S.hide.map(n => h("span", { class: "chip" }, n, h("button", { title: "Göster", onclick: () => setHide(S.hide.filter(x => x !== n)) }, "×"))));
@@ -147,10 +148,17 @@ function hideInput() {
 // ---- sadeleştirme: görünen satırlar. Tek mesaj ya da yığın {kind, msgs}.
 const norm = s => s.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}\[\]:]+/gu, "").replace(/(\p{L})\1+/gu, "$1");
 const emoteOnly = s => !s.replace(EMOTE, "").trim();
+// Random: 3+ harfli bütün kelimeler klavye ezmesi (4 ünsüz yan yana: asjdkl) ya da 2 harfli gülme (ahahah, jajaja).
+// Uzatma (saaaa, neeee) ve !komutlar random değil.
+const isRandom = s => {
+  if (s.trim().startsWith("!")) return false;
+  const w = (s.replace(EMOTE, " ").toLocaleLowerCase("tr").match(/\p{L}{3,}/gu) || []).map(x => x.replace(/(.)\1+/g, "$1"));
+  return w.length > 0 && w.every(x => (x.length >= 5 && new Set(x).size <= 2) || (x.length >= 7 && /[^aeıioöuü]{4}/.test(x)));
+};
 function rows(msgs) {
   const out = [], recent = new Map();  // aynı mesaj: anahtar -> yığın
   for (const m of msgs) {
-    if (m.id !== S.target && ((S.emotes && emoteOnly(m.content)) || S.hide.includes(m.username.toLowerCase()))) continue;  // aranan mesaj hep görünür
+    if (m.id !== S.target && ((S.emotes && emoteOnly(m.content)) || (S.randoms && isRandom(m.content)) || S.hide.includes(m.username.toLowerCase()))) continue;  // aranan mesaj hep görünür
     const key = S.dupes && norm(m.content);
     const g = key && recent.get(key);
     if (g && m.at - g.msgs[g.msgs.length - 1].at <= 60) { g.msgs.push(m); continue; }
