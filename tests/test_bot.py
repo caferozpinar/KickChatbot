@@ -1374,11 +1374,11 @@ class Dikkat(unittest.TestCase):
     def test_ai_prompt(self):
         for i in range(12):
             db.add_message(f"a{i}", 20 + i, f"uzunisim{i}", f"mesaj {'abcdefghijkl'[i]} @uzunisim0 bak", False)
-        dikkat.LABELS.write_text(json.dumps([{"text": "salak herif", "label": "R"}, {"text": "selam millet", "label": "0"}]))
+        dikkat.LABELS.write_text(json.dumps([{"text": "salak herif", "label": "R", "tur": "H"}, {"text": "selam millet", "label": "0"}]))
         items = [{"ch": "test", "message_id": f"a{i}"} for i in range(12)]
         t = panel.ai_prompt({"items": items})["text"]
         self.assertNotIn("uzunisim", t)                                                     # kullanıcı adları gizlenir
-        self.assertIn("1 | salak herif", t)
+        self.assertIn("H | salak herif", t)
         self.assertTrue(t.rstrip().endswith("01-10: \n11-12:"))                              # 10'arlı cevap satırları
         panel.replay_marks({"items": [{"ch": "test", "message_id": "a0", "label": "0", "ai": "R"}]})
         row = [r for r in json.loads(dikkat.LABELS.read_text()) if r.get("id") == "a0"][0]
@@ -1386,6 +1386,26 @@ class Dikkat(unittest.TestCase):
         self.assertEqual(dikkat.status()["pending"], 1)
         panel.replay_marks({"items": [{"ch": "test", "message_id": "a0", "label": "0", "ai": "R"}]})   # aynı paket ikinci kez
         self.assertEqual(dikkat.status()["pending"], 1)
+        panel.replay_marks({"items": [{"ch": "test", "message_id": "a1", "label": "R", "tur": "YH", "ai": "HY"}]})
+        row = [r for r in json.loads(dikkat.LABELS.read_text()) if r.get("id") == "a1"][0]
+        self.assertEqual((row["tur"], row["ai"]), ("HY", "HY"))                             # tür sıralı saklanır
+        dikkat.teach("test", "a1", "0", train=False)
+        self.assertNotIn("tur", [r for r in json.loads(dikkat.LABELS.read_text()) if r.get("id") == "a1"][0])  # risksizde tür kalmaz
+        with self.assertRaises(ValueError):
+            dikkat.teach("test", "a2", "R", train=False, tur="X")
+        self.assertEqual(dikkat.set_kinds({dikkat._sid("salak herif"): "Y"}), 0)          # türü olana dokunmaz
+        dikkat.teach("test", "a3", "R", train=False)
+        self.assertEqual(dikkat.set_kinds({dikkat._sid("mesaj d @uzunisim0 bak"): "S", dikkat._sid("selam millet"): "H"}), 1)  # risksize de dokunmaz
+
+    def test_kind_heads(self):
+        bad = {"H": ["salak herif sus", "aptal misin sen", "çöp adam"], "Y": ["ara onu hemen", "discordda dedi git", "oraya git abla"],
+               "S": ["googlede bet yaz bonus", "bedava bonus site", "bonus var site yaz"]}
+        rows = [{"text": t, "label": "R", "tur": k} for k, ts in bad.items() for t in ts * 3] + \
+               [{"text": t, "label": "0"} for t in ["iyi yayınlar", "selam herkese", "çok güzel rol", "kolay gelsin", "nasılsın abla"] * 3]
+        m = risk.heads(rows, dikkat.key)
+        s = m.scores(risk.features("aptal herif", dikkat.key("aptal herif")[1]))
+        self.assertEqual(max(s, key=s.get), "H")
+        self.assertIsNone(risk.heads(rows[:9] + rows[-15:], dikkat.key))                  # bir türde etiket yoksa tek model
 
     def test_ceza(self):
         db.add_message("c1", 7, "ali", "sen bir salaksın", False)

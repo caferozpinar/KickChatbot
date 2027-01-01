@@ -2,8 +2,8 @@
 lojistik regresyon: harf parçaları (3-4 harf), kelimeler ve elle tanımlı sinyaller (hakaret, emir, 'sen', meta,
 cinsel ima, etiketleme ve bunların ikili birleşimleri) bir tabloda ağırlık alır, mesajın puanı ağırlıkların toplamıdır.
 Ek kütüphane yok; bir mesajı puanlamak milisaniyenin altında sürer.
-Etiketler (sohbet mesajı içerdiği için repoda değil): veri klasöründe dikkat-etiketler.json, [{text, label}]; label '0' ya da
-H (hakaret / olumsuz), Y (yönlendirme / meta), T (chat içi kavga), C (cinsel ima)."""
+Etiketler (sohbet mesajı içerdiği için repoda değil): veri klasöründe dikkat-etiketler.json, [{text, label, tur}]; label '0' ya da 'R',
+tur riskli mesajın türleri: H (hakaret / olumsuz), Y (meta yönlendirme), S (spam / reklam)."""
 import json, math, random, re, zlib
 
 DIM = 1 << 18  # özellik tablosunun boyu: parçalar bu kadar gözden birine düşer
@@ -80,6 +80,37 @@ def from_rows(rows, key):
     pos = sum(y for _, y in data)
     pw = (len(data) - pos) / pos if pos else 1.0
     return Ensemble([Model().train(data, epochs=40, lr=0.05, decay=0.05, l2=1e-3, pos_weight=pw, fit=0.98, seed=s) for s in range(5)])
+
+
+KINDS = {"H": "hakaret", "Y": "meta", "S": "spam"}  # etiketteki 'tur': riskli mesajın türleri (birden çok olabilir, ör. 'HY')
+
+
+def heads(rows, key, min_class=5):
+    """Türlere ayrılmış etiketlerden tek model, tür başına ayrı puan (Multi). Tür için pozitif: o türü taşıyan riskli; negatif: risksiz ve
+    başka türden riskliler. Türü olmayan riskli (eski etiket) hiçbir türe girmez. Bir türde min_class'tan az pozitif varsa None (tek model kullanılır)."""
+    rows = [r for r in rows if r["label"] == "0" or r.get("tur")]
+    feats = [features(r["text"], key(r["text"])[1]) for r in rows]
+    out = {}
+    for k in KINDS:
+        ys = [int(k in (r.get("tur") or "")) for r in rows]
+        pos = sum(ys)
+        if pos < min_class or len(ys) - pos < min_class:
+            return None
+        data, pw = list(zip(feats, ys)), (len(ys) - pos) / pos
+        out[k] = Ensemble([Model().train(data, epochs=40, lr=0.05, decay=0.05, l2=1e-3, pos_weight=pw, fit=0.98, seed=s) for s in range(5)])
+    return Multi(out)
+
+
+class Multi:
+    """Türlere göre puan; score() en yükseği (Dikkat eşiği ve tarama bununla çalışır)."""
+    def __init__(self, parts):
+        self.parts = parts
+
+    def scores(self, feats):
+        return {k: m.score(feats) for k, m in self.parts.items()}
+
+    def score(self, feats):
+        return max(self.scores(feats).values())
 
 
 def _from(rows, key, skip):

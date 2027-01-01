@@ -537,14 +537,15 @@ async function pullOnce(slug, col) {
 // Dikkat (sarı) mesajı yayın sırasında işaretlenir: etiket bekleyenlere eklenir, model Yayın değerlendirme'deki "Toplu eğit" ile eğitilir.
 function labelEl(ch, id) {
   const box = h("span", { class: "lb" });
-  const mark = async (label, text) => {
+  const mark = async (label, text, tur) => {
     try {
-      const r = await api("/api/replay/mark", { ch, message_id: id, label });
+      const r = await api("/api/replay/mark", { ch, message_id: id, label, tur });
       box.replaceChildren(h("span", { class: "done" }, text + " işaretlendi"));
       toast(`${text} işaretlendi · eğitim bekleyen ${r.pending}`);
     } catch (e) { toast("İşaretlenemedi: " + e.message, true); }
   };
-  box.append(h("button", { title: "Riskli olarak etiketle (toplu eğitime eklenir)", onclick: () => mark("R", "Riskli") }, "Riskli"),
+  box.append(...[["H", "Hakaret"], ["Y", "Meta"], ["S", "Spam"]].map(([k, text]) =>
+      h("button", { title: `${text} olarak etiketle (toplu eğitime eklenir)`, onclick: () => mark("R", text, k) }, text)),
     h("button", { title: "Risksiz olarak etiketle (toplu eğitime eklenir)", onclick: () => mark("0", "Risksiz") }, "Risksiz"));
   return box;
 }

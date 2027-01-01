@@ -227,7 +227,8 @@ class Watch:
                 q.append((m["at"], s))
                 bonus = c["risk_bonus"] if person else 0
                 if s >= c["risk"] - bonus and (len(top) < k or not k or s > top[-1] - bonus):  # 30 dk'da k'dan fazla geçmesin
-                    why += [f"risk %{s}"] + person
+                    kinds = self.model.scores(risk.features(m["content"] or "", plain)) if hasattr(self.model, "scores") else {}
+                    why += [f"risk %{s}" + (f" {risk.KINDS[max(kinds, key=kinds.get)]}" if kinds else "")] + person
                 out["pile"] = self._pile(m["at"], uid, plain, s >= c["risk"])
         elif person and not only and name not in self.skip:  # yalnızca emoji kim atarsa atsın sorun değil
             out["ordinary"] = self._ordinary(m["at"], uid, k, plain, m["content"] or "")
@@ -292,7 +293,11 @@ def _fit(rows):
     neg = len(train) - pos
     if pos < MIN_CLASS or neg < MIN_CLASS:
         return None, f"Model için eğitimde en az {MIN_CLASS} riskli ve {MIN_CLASS} risksiz etiket gerekli (şu an {pos} riskli, {neg} risksiz)."
-    return risk.from_rows(train, key), f"{pos} riskli, {neg} risksiz etiketle eğitildi."
+    typed = sum(bool(r.get("tur")) for r in train if r["label"] == "R")
+    m = risk.heads(train, key, MIN_CLASS)
+    if m:
+        return m, f"{pos} riskli ({typed} türlü: " + ", ".join(f"{sum(k in (r.get('tur') or '') for r in train)} {n}" for k, n in risk.KINDS.items()) + f"), {neg} risksiz etiketle eğitildi."
+    return risk.from_rows(train, key), f"{pos} riskli, {neg} risksiz etiketle eğitildi (türlere ayrılmış etiket az: tek puan)."
 
 
 def _train():
@@ -434,13 +439,26 @@ def _write_labels(rows):
     os.replace(tmp, LABELS)  # yarım yazılmış dosya etiketleri silmesin
 
 
-def teach(ch, message_id, label, train=True, text=None, ai=None):
+def _tur(label, tur):
+    """Riskli etiketin türleri ('H', 'Y', 'S' birleşimi, ör. 'HY'); risksizde tür olmaz."""
+    if label != "R" or not tur:
+        return None
+    if not isinstance(tur, str) or not tur or set(tur) - set(risk.KINDS):
+        raise ValueError("Tür H, Y, S ya da birleşimleri olmalı")
+    return "".join(k for k in risk.KINDS if k in tur)
+
+
+AI = re.compile(r"^(0|R|[HYS]{1,3})$")
+
+
+def teach(ch, message_id, label, train=True, text=None, ai=None, tur=None):
     """Moderatörün düzeltmesi: mesaj (kanalın kayıtlı mesajı) risksiz '0' ya da riskli 'R'. Etiket havuzuna yazılır, model yeniden eğitilir.
     Aynı (sadeleşmiş) metne daha önce etiket verilmişse o değişir. train=False: yalnızca yazılır, eğitim train() ile toplu yapılır.
     text: mesaj kanalda kayıtlı değilse (ceza kaydının kanıtından) metni. ai: yapay zekânın önerisi ('0'/'R'), varsa etiketin yanında saklanır."""
     global _pending
     if label not in ("0", "R"):
         raise ValueError("Etiket 0 ya da R olmalı")
+    tur = _tur(label, tur)
     row = db.message(str(message_id))
     text = row["content"] if row else text
     if not text:
@@ -448,12 +466,16 @@ def teach(ch, message_id, label, train=True, text=None, ai=None):
     with _file_lock:
         rows = _read_labels()
         old = next((r for r in rows if lid(r["text"]) == lid(text)), None)
-        changed = not old or old["label"] != label  # aynı etiket yeniden gelirse (çift tıklama) bekleyen sayısı artmaz
+        changed = not old or old["label"] != label or old.get("tur") != tur  # aynı etiket yeniden gelirse (çift tıklama) bekleyen sayısı artmaz
         if not old:
             old = {"src": f"{ch}:panel", "by": "user"}
             rows.append(old)
         old.update(text=text, label=label, ch=ch, id=str(message_id))
-        if ai in ("0", "R"):
+        if tur:
+            old["tur"] = tur
+        else:
+            old.pop("tur", None)
+        if isinstance(ai, str) and AI.match(ai):
             old["ai"] = ai
         _write_labels(rows)
     if train:
@@ -463,11 +485,12 @@ def teach(ch, message_id, label, train=True, text=None, ai=None):
             _pending += 1
 
 
-def relabel(sid, label):
+def relabel(sid, label, tur=None):
     """Etiketlerim: etiketi değiştirir (label '0'/'R') ya da siler (None). sid: etiketin crc kimliği."""
     global _pending
     if label not in ("0", "R", None):
         raise ValueError("Etiket 0, R ya da boş olmalı")
+    tur = _tur(label, tur)
     with _file_lock:
         rows = _read_labels()
         hit = [r for r in rows if _sid(r["text"]) == str(sid)]
@@ -478,9 +501,30 @@ def relabel(sid, label):
         else:
             for r in hit:
                 r["label"] = label
+                if tur:
+                    r["tur"] = tur
+                else:
+                    r.pop("tur", None)
         _write_labels(rows)
     with _lock:
         _pending += 1
+
+
+def set_kinds(kinds):
+    """Eski riskli etiketlere toplu tür: {sid: tur}. Yalnızca türü olmayan riskli etiketler değişir. Döner: değişen sayısı."""
+    global _pending
+    kinds = {str(s): _tur("R", t) for s, t in kinds.items()}
+    with _file_lock:
+        rows, n = _read_labels(), 0
+        for r in rows:
+            t = kinds.get(_sid(r["text"]))
+            if t and r["label"] == "R" and not r.get("tur"):
+                r["tur"], n = t, n + 1
+        if n:
+            _write_labels(rows)
+    with _lock:
+        _pending += n
+    return n
 
 
 def train():
@@ -504,15 +548,21 @@ def reset():
     retrain()  # dosya yok: model None olur; o an süren bir eğitim de bittikten sonra yeniden çalışır
 
 
-_known = (None, {})  # (etiket dosyasının değişme anı, {lid: etiket})
+_known = (None, {}, {})  # (etiket dosyasının değişme anı, {lid: etiket}, {lid: tür})
 
 
 def labeled():
     global _known
     t = LABELS.stat().st_mtime if LABELS.exists() else None
     if t != _known[0]:
-        _known = (t, {lid(r["text"]): r["label"] for r in _read_labels()})
+        rows = _read_labels()
+        _known = (t, {lid(r["text"]): r["label"] for r in rows}, {lid(r["text"]): r["tur"] for r in rows if r.get("tur")})
     return _known[1]
+
+
+def kinds_known():
+    labeled()
+    return _known[2]
 
 
 def _ensure_model():
@@ -527,19 +577,28 @@ def score(text, exempt=False):
     return round(100 * m.score(risk.features(text, plain))) if m and k and not exempt else None
 
 
+def kinds(text, exempt=False):
+    """Türlü modelde tür başına puan (yüzde) {H, Y, S}; tek modelde, muafsa ya da boş metinde None."""
+    k, plain = key(text or "")
+    m = _model
+    return {t: round(100 * p) for t, p in m.scores(risk.features(text, plain)).items()} if hasattr(m, "scores") and k and not exempt else None
+
+
 def scan(before_at, before_id, n=500):
     """Model taraması: kanalın mesajları yeniden eskiye, (at, id) imlecinden öncekiler; her birine ham puan ve varsa senin etiketin."""
     _ensure_model()
     rows = db._q("SELECT id, at, user_id, username, content, deleted, exempt, identity FROM messages WHERE imported=0 "
                  "AND (at < ? OR (at = ? AND id < ?)) ORDER BY at DESC, id DESC LIMIT ?", before_at, before_at, before_id, n)
     known, out = labeled(), []
+    tk = kinds_known()
     for r in map(dict, rows):
         text = r["content"] or ""
         try:
             color = (json.loads(r.pop("identity") or "null") or {}).get("color")
         except ValueError:
             color = None
-        out.append({**r, "color": color, "key": lid(text), "risk": score(text, r["exempt"]), "label": known.get(lid(text))})
+        out.append({**r, "color": color, "key": lid(text), "risk": score(text, r["exempt"]), "kinds": kinds(text, r["exempt"]),
+                    "label": known.get(lid(text)), "tur": tk.get(lid(text))})
     return out
 
 
@@ -550,7 +609,7 @@ def labels_view():
     for r in _read_labels():
         sid = _sid(r["text"])
         before, now = st.get(sid) or [None, None]
-        out.append({"sid": sid, "text": r["text"], "label": r["label"], "ch": r.get("ch") or r.get("src", "").split(":")[0],
+        out.append({"sid": sid, "text": r["text"], "label": r["label"], "tur": r.get("tur"), "ch": r.get("ch") or r.get("src", "").split(":")[0],
                     "before": before, "now": now, "test": is_test(r["text"])})
     return {**status(), "labels": out, "test": _read_state()["test"]}  # status'taki "labels" (dosya var mı) ezilsin
 

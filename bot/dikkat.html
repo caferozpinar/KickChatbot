@@ -118,7 +118,8 @@ function alertRow(a) {
   const ch = a.ch, row = h("div", { class: "item" });
   const btns = h("div", { class: "btns" },
     h("button", { class: "btn", title: "Bu mesaj sorun değil: model bunu öğrenir", onclick: () => act(a, ["/api/dikkat/label", { ch, message_id: a.message_id, label: "0" }], row, "Öğretildi: risksiz") }, "✗ risksiz"),
-    h("button", { class: "btn", title: "Bu mesaj gerçekten riskli: model bunu öğrenir", onclick: () => act(a, ["/api/dikkat/label", { ch, message_id: a.message_id, label: "R" }], null, "Öğretildi: riskli") }, "⚠ riskli"),
+    ...[["H", "hakaret"], ["Y", "meta"], ["S", "spam"]].map(([tur, text]) =>
+      h("button", { class: "btn", title: `Bu mesaj gerçekten riskli (${text}): model bunu öğrenir`, onclick: () => act(a, ["/api/dikkat/label", { ch, message_id: a.message_id, label: "R", tur }], null, "Öğretildi: " + text) }, "⚠ " + text)),
     h("button", { class: "btn", onclick: () => act(a, ["/api/chat", { ch, action: "delete", message_id: a.message_id }], row, "Mesaj silindi") }, "Sil"),
     h("button", { class: "btn ban", onclick: () => act(a, ["/api/chat", { ch, action: "timeout", user_id: a.user_id, minutes: 5 }], row, "5 dk timeout atıldı") }, "TO 5 dk"));
   row.append(h("div", { class: "head" }, h("span", { class: "meta" }, clock(a.at)), many ? h("span", { class: "ch" }, ch) : null,
